@@ -3,7 +3,9 @@ import type {Callbacks,Engine,SceneData} from '@/engines/cesium/engine'
 import type {View,Settings} from '@/types/model'
 import type {TileState} from '@/engines/cesium/provider'
 import type {LoadState} from '@/features/buildings/patia'
+import type {Orbit} from '@/engines/cesium/buildings'
 export function useMap(container:RefObject<HTMLDivElement|null>,initial:View,prefs:Settings,data:SceneData,callbacks:Pick<Callbacks,'building'|'choose'|'cursor'|'view'>){
+const [orbit,setOrbit]=useState<Orbit>('Stopped')
 const [status,setStatus]=useState<LoadState>('idle')
 const engine=useRef<Engine|null>(null)
 const [failed,fail]=useState(false),[ready,markReady]=useState(false),[tiles,setTiles]=useState<TileState>('loading'),[stats,setStats]=useState('')
@@ -19,7 +21,7 @@ window.addEventListener('pagehide',save)
 import('@/engines/cesium/engine').then(({createMap})=>{
 if(disposed||!container.current)return
 engine.current=createMap(container.current,initial,prefs,{
-status:setStatus,building:b=>current.current.callbacks.building(b),choose:p=>current.current.callbacks.choose(p),view:(v,done)=>current.current.callbacks.view(v,done),cursor:p=>current.current.callbacks.cursor(p),
+orbit:setOrbit,status:setStatus,building:b=>current.current.callbacks.building(b),choose:p=>current.current.callbacks.choose(p),view:(v,done)=>current.current.callbacks.view(v,done),cursor:p=>current.current.callbacks.cursor(p),
 tiles:setTiles,stats:setStats,failure:()=>fail(true)})
 engine.current.draw(current.current.data)
 markReady(true)
@@ -27,5 +29,5 @@ markReady(true)
 return()=>{disposed=true;window.removeEventListener('pagehide',save);save();engine.current?.destroy();engine.current=null}
 },[container])
 useEffect(()=>engine.current?.draw(data),[data])
-return {status,engine,failed,ready,tiles,stats}
+return {orbit,status,engine,failed,ready,tiles,stats}
 }

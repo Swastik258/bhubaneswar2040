@@ -71,3 +71,19 @@ The building-only subset of the supplied osmtogeojson [extract](https://api.open
 Typecheck, lint, 15 Vitest tests, production build and 6 Playwright tests passed. All 6 also passed against the production preview in Chrome. Live imagery, picking, opacity, camera refresh, bookmarks and PNG export were checked. A development file watcher reported EBUSY on a concurrent preview test download at teardown.
 
 Chrome on Intel Iris Xe via D3D11 at 1920×1080 Medium measured 57.5 FPS zoom, 52.9 rotation and 35.8 pan in isolation. Samples counted distinct WebGL clear frames over ~2.4 seconds per gesture. Rotation fell to 20.9 FPS during concurrent build and test load. Sustained performance and larger datasets remain unverified.
+
+## Phase 2.2 — Architectural visualization
+
+Map View retains OSM and layer preferences. City View adds neutral or muted ground, four fixed IST lighting presets, optional daylight ground shadows, density-based camera presets, selected-building orbit and immersive controls. Existing version 1 projects default to Map View. 2D temporarily uses Map View.
+
+One Cesium primitive batches all 623 footprints. Wall coordinates fit whole bays and floors to each edge, including courtyards. A cached canvas atlas supplies facade, glass and trim masks. Roof vertices bypass the windows. Low retains simple extrusions. Automatic suppresses shadows and fades distant detail. Facades and night illumination are illustrative. Optional 6/9/12 m variation changes only fallback rendering, leaving all source estimates intact.
+
+Typecheck, lint, 20 unit tests, build and 7 Playwright tests passed, including a second run of all 7 against production. [Nine screenshots](screenshots/phase-2-2/) were inspected. The selection test follows the new 148 m camera framing.
+
+| Isolated 1920×1080 Medium on Iris Xe | Zoom FPS | Rotate FPS | Pan FPS |
+| --- | ---: | ---: | ---: |
+| Phase 2.1 | 57.5 | 52.9 | 35.8 |
+| Phase 2.2 City View at the prior 891 m camera | 52.5 | 55.4 | 36.3 |
+| Phase 2.2 Architectural View | 49.5 | 57.9 | 35.0 |
+
+Chrome D3D11, 1265×814 buffer, shadows off, same ~2.4 s gestures and WebGL clear sampling as Phase 2.1. After collection, JS heap grew from 19.67 MiB to 23.74 on reopen 1 and 25.30 on reopen 8. One active canvas, old contexts released, listener count settled at 302. Long-session memory and GPU allocations remain unverified. Future checks should cover close-range clipping, shadow edges and wall indexing after Cesium upgrades.

@@ -18,8 +18,8 @@ test('Patia retry, selection, layer preferences and viewer teardown', async ({ p
   await button('Retry buildings').click()
   await expect(count).toBeVisible()
   await button('City View').click()
-  await expect(page.getByTestId('height')).toHaveText('0.89 km')
-  await canvas.click({ position: { x: 990, y: 426 } })
+  await expect(page.getByTestId('height')).toHaveText('0.15 km')
+  await canvas.click({ position: { x: 720, y: 430 } })
   await expect(page.locator('.selected')).toContainText('Estimated')
   await expect(page.locator('.selected a')).toHaveAttribute(
     'href',
@@ -28,7 +28,7 @@ test('Patia retry, selection, layer preferences and viewer teardown', async ({ p
   await page.keyboard.press('Escape')
   await expect(page.locator('.selected')).toHaveCount(0)
   await button('Measure distance').click()
-  await canvas.click({ position: { x: 990, y: 426 } })
+  await canvas.click({ position: { x: 720, y: 430 } })
   await canvas.click({ position: { x: 960, y: 420 } })
   await expect(page.locator('.info')).toContainText('Segment 1')
   await button('Clear measurements').click()

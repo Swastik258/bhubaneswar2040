@@ -17,6 +17,9 @@ import {home,type Project,type Point,type Place,type Bookmark} from '@/types/mod
 
 import type {Building} from '@/features/buildings/patia'
 import {BuildingPanel} from '@/features/buildings/BuildingPanel'
+import {AppearanceSettings,VisualToolbar} from '@/features/buildings/Visuals'
+import type {Preset} from '@/features/buildings/design'
+import type {Visual} from '@/types/model'
 export default function Workspace(){
 const {projectId}=useParams()
 const p=usePlanner(s=>s.projects.find(item=>item.id===projectId))
@@ -29,6 +32,13 @@ const root=useRef<HTMLDivElement>(null),container=useRef<HTMLDivElement>(null)
 const [cam,setCam]=useState(p.camera??settings.home),[cursor,setCursor]=useState<Point>(cam)
 const [small,compact]=useState(innerWidth<1140),[drawer,show]=useState<'left'|'right'|null>(null)
 const [full,expanded]=useState(false),[saved,mark]=useState(false)
+const [immersive,immerse]=useState(false)
+useEffect(()=>{
+ if(!immersive)return
+ const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')immerse(false)}
+ window.addEventListener('keydown',exit)
+ return()=>window.removeEventListener('keydown',exit)
+},[immersive])
 const [building,inspect]=useState<Building|null>(null)
 const [panel,setPanel]=useState<Panel>('City View')
 const [tool,setTool]=useState<Drawing>(null),[points,setPoints]=useState<Point[]>([]),[selection,select]=useState<Place|null>(null)
@@ -55,25 +65,30 @@ if(bookmark)engine.current?.go(bookmark)
 else if(place.name!=='Map point')engine.current?.go({...home,...place,height:3400,mode:cam.mode})
 }
 const measuring=!!tool&&panel==='Measurements'&&p.layers.measure.visible&&p.layers.measure.opacity>0
-const data=useMemo(()=>({building,layers:p.layers,bookmarks:p.bookmarks,tool,measuring,points,selection}),[building,p.layers,p.bookmarks,tool,measuring,points,selection])
-const {status,engine,failed,ready,tiles,stats}=useMap(container,cam,settings,data,{
+const visual=useMemo(()=>cam.mode==='2D'?{...p.visual,city:false}:p.visual,[cam.mode,p.visual])
+const data=useMemo(()=>({visual,building,layers:p.layers,bookmarks:p.bookmarks,tool,measuring,points,selection}),[visual,building,p.layers,p.bookmarks,tool,measuring,points,selection])
+const {orbit,status,engine,failed,ready,tiles,stats}=useMap(container,cam,settings,data,{
 view:(v,done)=>{if(v.mode==='2D'&&building)inspect(null);setCam(v);if(done){const last=usePlanner.getState().projects.find(item=>item.id===p.id)?.camera
 if(!last||last.mode!==v.mode||(['lat','lon','height','heading','pitch','roll'] as const).some(k=>Math.abs(last[k]-v[k])>1e-6))patch({camera:v})}},cursor:setCursor,
 building:b=>{select(null);inspect(b);open('City View')},
 choose:point=>{if(measuring)setPoints(list=>[...list,point]);else choose(point)}
 })
-function explore(){
+const options={v:visual,change:(changes:Partial<Visual>)=>{
+ if(changes.city&&cam.mode==='2D')engine.current?.mode()
+ patch({visual:{...p.visual,...changes}})
+}}
+function explore(preset?:Preset){
 inspect(null);select(null)
-patch({layers:{...p.layers,buildings:{visible:true,opacity:p.layers.buildings.opacity||1}}})
-engine.current?.buildings.explore()
+patch({visual:{...p.visual,city:preset?p.visual.city:true},layers:{...p.layers,buildings:{visible:true,opacity:p.layers.buildings.opacity||1}}})
+engine.current?.buildings.explore(preset)
 if(small)show(null)
 }
 useEffect(()=>{
-if(!building||modal)return
+if(!building||modal||immersive)return
 const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')inspect(null)}
 window.addEventListener('keydown',escape)
 return()=>window.removeEventListener('keydown',escape)
-},[building,modal])
+},[building,modal,immersive])
 function reset(){inspect(null);select(null);open('City View');engine.current?.reset();if(small)show(null)}
 function save(atSelection=true){
 const target=atSelection?selection:null
@@ -99,7 +114,7 @@ return()=>{window.removeEventListener('resize',update);document.removeEventListe
 useEffect(()=>{if(saved){const timer=setTimeout(()=>mark(false),1800);return()=>clearTimeout(timer)}},[saved])
 const fullProps={full,toggle:fullscreen}
 
-return <div className="workspace" ref={root}>
+return <div className={immersive?"workspace immersive":"workspace"} ref={root}>
 <header className="top flex items-center">
 {small&&<Icon label="Explorer menu" icon={Menu} onClick={toggleLeft}/>}<Brand/>
 <details className="projectMenu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}><summary title="Switch project"><span>{p.name}</span><ChevronDown size={15}/></summary><div className="popup"><Link to="/">All projects</Link>{projects.map(item=><Link key={item.id} to={'/workspace/'+item.id}>{item.name}</Link>)}</div></details>
@@ -113,15 +128,16 @@ return <div className="workspace" ref={root}>
 <div ref={container} className="canvasHost"/>
 <SearchBox project={p} choose={l=>choose(l,true)}/>
 {!right&&<Icon label="Show information panel" className="panelToggle" icon={PanelRightOpen} onClick={toggleRight}/>}
+<VisualToolbar {...options} immersive={immersive} toggle={()=>immerse(!immersive)} fly={explore} selected={!!building} engine={engine} orbit={orbit} ready={ready}/>
 <Controls map={engine} cam={cam} tool={measuring?tool:null} select={draw} save={()=>save(false)} layers={()=>open('Map Layers')} reset={reset} {...fullProps}/>
-{failed?<div className="notice" role="alert">Cesium could not render. Check WebGL 2 support. <button onClick={()=>location.reload()}>Retry</button></div>:!ready?<div className="notice">Starting Cesium…</div>:p.layers.base.visible&&tiles!=='ready'&&<div className="notice">{tiles==='loading'?'Loading street tiles…':<>Some map tiles failed to load. <button onClick={()=>engine.current?.retry()}>Retry</button></>}</div>}
+{failed?<div className="notice" role="alert">Cesium could not render. Check WebGL 2 support. <button onClick={()=>location.reload()}>Retry</button></div>:!ready?<div className="notice">Starting Cesium…</div>:p.layers.base.visible&&(!visual.city||visual.muted)&&tiles!=='ready'&&<div className="notice">{tiles==='loading'?'Loading street tiles…':<>Some map tiles failed to load. <button onClick={()=>engine.current?.retry()}>Retry</button></>}</div>}
 {settings.perf&&<div className="perf">{stats||'Move the camera to sample FPS'}</div>}
 {measuring&&<button className="drawingTip" onClick={()=>open('Measurements')}>{tool==='distance'?'Distance':'Area'} · {points.length} points · View results</button>}
 <a className="credit" target="_blank" rel="noreferrer" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
 </main>
 <Timeline year={p.year} change={year=>patch({year})}/></div>
 {right&&<aside className="info"><div className="flex items-center justify-between panelHead"><h3>{panel==='City View'?'Overview':panel}</h3><Icon label="Hide information panel" icon={PanelRightClose} onClick={toggleRight}/></div>
-{panel==='City View'?<><BuildingPanel building={building} status={status} ready={ready} explore={explore} reset={reset} clear={()=>inspect(null)} focus={()=>{if(building)engine.current?.buildings.focus(building);if(small)show(null)}}/><Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/></>:panel==='Map Layers'?<Layers status={status} retry={()=>engine.current?.buildings.load()} value={p.layers} change={layers=>{if(!layers.buildings.visible||!layers.buildings.opacity)inspect(null);patch({layers})}}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
+{panel==='City View'?<><BuildingPanel building={building} status={status} ready={ready} explore={()=>explore()} reset={reset} clear={()=>inspect(null)} focus={()=>{if(building)engine.current?.buildings.focus(building);if(small)show(null)}}/><Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/></>:panel==='Map Layers'?<Layers appearance={<AppearanceSettings level={settings.quality} {...options}/>} status={status} retry={()=>engine.current?.buildings.load()} value={p.layers} change={layers=>{if(!layers.buildings.visible||!layers.buildings.opacity)inspect(null);patch({layers})}}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
 <div className="status flex items-center gap-5"><MapPinned size={14}/><span>{format(cursor)}</span><span>{(cam.height/1000).toFixed(2)} km</span><b>{cam.mode}</b><span className="hint">Drag to pan · Scroll to zoom · Ctrl + drag to tilt or rotate in 3D</span><span className="ml-auto">{error?'Storage error':saved?'Project saved':'● Local project'}</span></div>
 {modal&&<Modal title={modal.action+' location'} close={()=>ask(undefined)}><form onSubmit={e=>{e.preventDefault();finish(String(new FormData(e.currentTarget).get('name')??modal.item.name))}}>
 {modal.action==='Delete'?<p>Delete “{modal.item.name}”?</p>:<label>Location name<input name="name" required pattern={String.raw`.*\S.*`} maxLength={100} defaultValue={modal.item.name} onFocus={e=>e.target.select()}/></label>}<Actions label={modal.action+' location'} danger={modal.action==='Delete'} close={()=>ask(undefined)}/></form></Modal>}

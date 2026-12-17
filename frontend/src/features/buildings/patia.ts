@@ -90,6 +90,7 @@ export function parseBuildings(input: unknown) {
         lat: bounds(1),
         name: p.name?.trim() || 'Unnamed building',
         kind: p.building === 'yes' ? 'Unclassified' : p.building,
+        roof:typeof p['roof:material']==='string'?p['roof:material']:undefined,
         ...height(p),
       },
     ]

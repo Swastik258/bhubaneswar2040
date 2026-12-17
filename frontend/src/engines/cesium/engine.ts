@@ -4,11 +4,14 @@ import {streets,type TileState} from './provider'
 import {home,type View,type Settings,type Place,type Point,type Project} from '@/types/model'
 import {landmarks} from '@/features/city-explorer/search'
 
-import {buildingLayer} from './buildings'
+import {Material,JulianDate,ShadowMode} from 'cesium'
+import {localSun,quality} from '@/features/buildings/design'
+import {buildingLayer,type Orbit} from './buildings'
 import type {Building,LoadState} from '@/features/buildings/patia'
 export type Drawing='distance'|'area'|null
-export type SceneData={building:Building|null,layers:Project['layers'],bookmarks:Project['bookmarks'],points:Point[],measuring:boolean,tool:Drawing,selection:Place|null}
+export type SceneData={visual:Project['visual'],building:Building|null,layers:Project['layers'],bookmarks:Project['bookmarks'],points:Point[],measuring:boolean,tool:Drawing,selection:Place|null}
 export interface Callbacks{
+orbit:(state:Orbit)=>void
 building:(b:Building)=>void
 status:(s:LoadState)=>void
 view:(value:View,save:boolean)=>void
@@ -76,20 +79,47 @@ let base=baseMap()
 const grid=new ImageryLayer(new GridImageryProvider({cells:4,color:Color.CYAN,glowWidth:0,backgroundColor:Color.TRANSPARENT}))
 imageryLayers.add(grid)
 const dots=scene.primitives.add(new PointPrimitiveCollection()) as PointPrimitiveCollection
-const buildings=buildingLayer(viewer,cb.status)
+const buildings=buildingLayer(viewer,cb.status,prefs.quality,cb.orbit)
+viewer.clock.shouldAnimate=false
+scene.shadowMap.softShadows=true
+scene.shadowMap.darkness=.61
+scene.shadowMap.size=prefs.quality==='High'?2048:1024
+scene.shadowMap.maximumDistance=1800
+const groundMaterial=new Material({fabric:{type:'PatiaGround',uniforms:{tone:new Color()},source:`
+czm_material czm_getMaterial(czm_materialInput inputData){
+ czm_material m=czm_getDefaultMaterial(inputData);
+ vec2 p=inputData.st*240000.;
+ m.diffuse=tone.rgb*(.98+.017*sin(p.x)*cos(p.y)+.012*sin(5.*p.x+3.*p.y));
+ m.alpha=tone.a;
+ return m;
+}`}})
+function environment(v:Project['visual']){
+ const {city,lighting,muted}=v
+ viewer.clock.currentTime=JulianDate.fromDate(localSun(city?lighting:'Afternoon'))
+ const shadow=quality(prefs.quality,v).shadow
+ scene.shadowMap.enabled=shadow
+ scene.globe.shadows=shadow?ShadowMode.RECEIVE_ONLY:ShadowMode.DISABLED
+ scene.backgroundColor=Color.fromCssColorString(city?({Morning:'#ded6c9',Afternoon:'#b8cedc',Evening:'#eab390',Night:'#0b1325'})[lighting]:'#0b1018')
+ scene.globe.material=city?groundMaterial:undefined
+ const ground=Color.fromCssColorString(({Morning:'#b5afa1',Afternoon:'#b7b4aa',Evening:'#9f8878',Night:'#252e40'})[lighting])
+ Color.multiplyByScalar(ground,.8+.2*v.intensity,ground)
+ ground.alpha=muted?.72:1
+ groundMaterial.uniforms.tone=ground
+}
 let data:SceneData
 function draw(next:SceneData){
+if(data?.visual!==next.visual)environment(next.visual)
 data=next
-buildings.update(data.layers.buildings,data.building)
+buildings.update(data.layers.buildings,data.building,data.visual)
 const {layers,bookmarks,selection,points,tool}=data
-base.show=layers.base.visible;base.alpha=layers.base.opacity
+base.show=layers.base.visible&&(!data.visual.city||data.visual.muted);base.alpha=layers.base.opacity
 grid.show=layers.grid.visible;grid.alpha=layers.grid.opacity
 dots.removeAll()
 function dot(p:Point,id:Place|undefined,color:string,size:number,opacity:number){
 if(opacity===0)return
 dots.add({position:position(p),id,pixelSize:size,color:Color.fromCssColorString(color).withAlpha(opacity),outlineWidth:2,outlineColor:Color.WHITE.withAlpha(opacity),disableDepthTestDistance:Infinity})
 }
-if(layers.landmarks.visible)landmarks.forEach(l=>dot(l,l,'#7343e7',11,layers.landmarks.opacity))
+if(layers.landmarks.visible&&(!data.visual.city||data.visual.markers))landmarks.forEach(l=>dot(l,l,'#7343e7',11,layers.landmarks.opacity))
 if(layers.saved.visible)bookmarks.forEach(l=>dot(l,l,'#f59e0b',14,layers.saved.opacity))
 if(selection)dot(selection,selection,'#087eff',19,1)
 viewer.entities.removeAll()
@@ -110,6 +140,7 @@ const p=camera.positionCartographic
 return {...degrees(p),height:Math.max(1,p.height),heading:camera.heading||0,pitch:camera.pitch||0,roll:camera.roll||0,mode:scene.mode===SceneMode.SCENE2D?'2D':'3D'}
 }
 function go(v:View,duration=.95){
+buildings.stop()
 camera.cancelFlight()
 if(v.mode!==view().mode){
 if(v.mode==='2D')scene.morphTo2D(0);else scene.morphTo3D(0)
@@ -190,6 +221,7 @@ destroy(){
   generation++
   observer.disconnect()
   buildings.destroy()
+  scene.globe.material=undefined;groundMaterial.destroy()
   events.destroy()
   changed();stopped();stats();failed()
   const canvas=scene.canvas

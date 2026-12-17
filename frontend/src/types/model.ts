@@ -14,7 +14,16 @@ const bookmark=view.extend({id:z.string(),name:title,created:z.string()})
 export type Bookmark=z.infer<typeof bookmark>
 export const place=point.extend({name:z.string()})
 export type Place=z.infer<typeof place>
-const project=z.object({id:z.string(),name:title,description:z.string(),year:z.number().int().min(2026).max(2050),created:z.string(),saved:z.string(),camera:view.nullable(),bookmarks:bookmark.array(),recent:place.array(),layers:layerSet})
+export const times=['Morning','Afternoon','Evening','Night'] as const
+const visualSchema=z.object({
+ city:z.boolean().default(false), materials:z.boolean().default(true), windows:z.boolean().default(true),
+ roofs:z.boolean().default(true),variation:z.boolean().default(false),shadows:z.boolean().default(false),
+ lighting:z.enum(times).default('Afternoon'),intensity:z.number().min(.5).max(1.4).default(1),
+ muted:z.boolean().default(false),markers:z.boolean().default(false)
+})
+export type Visual=z.infer<typeof visualSchema>
+export const visualDefaults=()=>visualSchema.parse({})
+const project=z.object({visual:visualSchema.default(visualDefaults),id:z.string(),name:title,description:z.string(),year:z.number().int().min(2026).max(2050),created:z.string(),saved:z.string(),camera:view.nullable(),bookmarks:bookmark.array(),recent:place.array(),layers:layerSet})
 export type Project=z.infer<typeof project>
 export type Details=Pick<Project,'name'|'description'|'year'>
 const settings=z.object({theme:z.enum(['Dark','Light','System']),quality:z.enum(['Automatic','Low','Medium','High']),units:z.enum(['km','m']),left:z.boolean(),right:z.boolean(),perf:z.boolean(),home:view})

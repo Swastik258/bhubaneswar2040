@@ -1,3 +1,18 @@
+.immersive>.top,.immersive>.status,.immersive .timeline,.immersive aside,.immersive .scrim,.immersive .panelToggle,.immersive .searchbox{display:none}
+.map{container-type:inline-size}
+.visualBar,.orbitBar,.visualNote{position:absolute;display:flex;align-items:center;gap:6px;padding:4px;background:var(--panel);border:1px solid var(--border);box-shadow:0 2px 9px #0002;border-radius:10px;font-size:12px}
+.visualBar{top:14px;right:15px}
+.panelToggle~.visualBar{right:111px}
+.visualBar select,.visualSettings select{width:auto;max-width:145px;background:var(--panel);color:var(--text);border:0;padding:5px 2px;cursor:pointer;font-size:12px}
+.visualBar label,.visualSettings label{margin:0;display:flex;align-items:center}
+.modes button{display:flex;gap:5px;align-items:center;padding:8px;border-radius:7px;font-weight:600}
+.modes button[aria-pressed=true]{background:var(--accent);color:white}
+.visualSettings{display:grid;gap:12px}
+.visualSettings input[type=range]{min-width:0;max-width:90px}
+.orbitBar{bottom:34px;left:50%;transform:translateX(-50%);padding-left:12px;white-space:nowrap}
+.visualNote{left:12px;bottom:29px;padding:5px 9px;font-size:11px;pointer-events:none}
+@container (max-width:920px){.visualBar,.panelToggle~.visualBar{top:66px;left:15px;right:auto;max-width:calc(100% - 30px);flex-wrap:wrap}.perf{top:120px}.visualNote{bottom:6px;left:7px;font-size:10px}}
+@container (max-width:570px){.visualBar{gap:2px}.visualBar select{max-width:95px}.visualBar svg:not(button svg),.modes svg{display:none}.visualNote{bottom:30px;max-width:145px}.orbitBar{bottom:92px}}
 .workspace{display:flex;flex-direction:column;overflow:hidden;height:100dvh;background:var(--bg);font-size:13px}
 .top{height:56px;padding:0 14px;gap:10px;flex-shrink:0;position:relative;z-index:13}
 .top .brand{font-size:15px}.top .brand img{width:28px}.top .profile{margin-left:5px}
