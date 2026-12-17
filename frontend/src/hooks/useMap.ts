@@ -1,0 +1,29 @@
+import {useEffect,useRef,useState,type RefObject} from 'react'
+import type {Callbacks,Engine,SceneData} from '@/engines/cesium/engine'
+import type {View,Settings} from '@/types/model'
+import type {TileState} from '@/engines/cesium/provider'
+export function useMap(container:RefObject<HTMLDivElement|null>,initial:View,prefs:Settings,data:SceneData,callbacks:Pick<Callbacks,'choose'|'cursor'|'view'>){
+const engine=useRef<Engine|null>(null)
+const [failed,fail]=useState(false),[ready,markReady]=useState(false),[tiles,setTiles]=useState<TileState>('loading'),[stats,setStats]=useState('')
+const current=useRef({callbacks,data})
+const config=useRef({initial,prefs})
+useEffect(()=>{current.current={callbacks,data}},[callbacks,data])
+useEffect(()=>{
+let disposed=false
+const {initial,prefs}=config.current
+const save=()=>{if(engine.current)current.current.callbacks.view(engine.current.view(),true)}
+window.addEventListener('pagehide',save)
+// The StrictMode probe unmounts before this import resolves.
+import('@/engines/cesium/engine').then(({createMap})=>{
+if(disposed||!container.current)return
+engine.current=createMap(container.current,initial,prefs,{
+choose:p=>current.current.callbacks.choose(p),view:(v,done)=>current.current.callbacks.view(v,done),cursor:p=>current.current.callbacks.cursor(p),
+tiles:setTiles,stats:setStats,failure:()=>fail(true)})
+engine.current.draw(current.current.data)
+markReady(true)
+}).catch(error=>{if(!disposed){console.error(error);fail(true)}})
+return()=>{disposed=true;window.removeEventListener('pagehide',save);save();engine.current?.destroy();engine.current=null}
+},[container])
+useEffect(()=>engine.current?.draw(data),[data])
+return {engine,failed,ready,tiles,stats}
+}

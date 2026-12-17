@@ -1,0 +1,182 @@
+[
+  {
+    "id": "way-90617075",
+    "name": "Biju Patnaik International Airport",
+    "category": "Transport",
+    "description": "Airport grounds southwest of the city centre.",
+    "lat": 20.2524341,
+    "lon": 85.8130024,
+    "source": "https://www.openstreetmap.org/way/90617075"
+  },
+  {
+    "id": "node-2669102677",
+    "name": "Bhubaneswar Railway Station",
+    "category": "Transport",
+    "description": "Main railway station near Master Canteen.",
+    "lat": 20.2667774,
+    "lon": 85.8435592,
+    "source": "https://www.openstreetmap.org/node/2669102677"
+  },
+  {
+    "id": "way-368852623",
+    "name": "Patia",
+    "category": "Locality",
+    "description": "Residential area in northern Bhubaneswar.",
+    "lat": 20.3596979,
+    "lon": 85.8244236,
+    "source": "https://www.openstreetmap.org/way/368852623"
+  },
+  {
+    "id": "node-7311325481",
+    "name": "Chandrasekharpur",
+    "category": "Locality",
+    "description": "Marked at Sailashree Vihar in Chandrasekharpur.",
+    "lat": 20.3318801,
+    "lon": 85.8078454,
+    "source": "https://www.openstreetmap.org/node/7311325481"
+  },
+  {
+    "id": "node-6986325403",
+    "name": "Khandagiri",
+    "category": "Locality",
+    "description": "Western suburb near the Khandagiri caves.",
+    "lat": 20.2661224,
+    "lon": 85.7832241,
+    "source": "https://www.openstreetmap.org/node/6986325403"
+  },
+  {
+    "id": "node-3141329291",
+    "name": "Jaydev Vihar",
+    "category": "Locality",
+    "description": "Jayadev Vihar Square on the main highway.",
+    "lat": 20.2953226,
+    "lon": 85.8248421,
+    "source": "https://www.openstreetmap.org/node/3141329291"
+  },
+  {
+    "id": "node-3141329295",
+    "name": "Saheed Nagar",
+    "category": "Locality",
+    "description": "Neighbourhood east of the city centre.",
+    "lat": 20.2897718,
+    "lon": 85.8475819,
+    "source": "https://www.openstreetmap.org/node/3141329295"
+  },
+  {
+    "id": "way-1208491983",
+    "name": "Infocity",
+    "category": "Business",
+    "description": "Reference point on Infocity Road at the technology district.",
+    "lat": 20.342981,
+    "lon": 85.806389,
+    "source": "https://www.openstreetmap.org/way/1208491983"
+  },
+  {
+    "id": "way-1109132946",
+    "name": "KIIT University",
+    "category": "Education",
+    "description": "Campus 6, the main campus of KIIT.",
+    "lat": 20.3529235,
+    "lon": 85.8201539,
+    "source": "https://www.openstreetmap.org/way/1109132946"
+  },
+  {
+    "id": "way-466589448",
+    "name": "Utkal University",
+    "category": "Education",
+    "description": "University campus at Vani Vihar.",
+    "lat": 20.3028539,
+    "lon": 85.8428843,
+    "source": "https://www.openstreetmap.org/way/466589448"
+  },
+  {
+    "id": "way-490265841",
+    "name": "AIIMS Bhubaneswar",
+    "category": "Health",
+    "description": "Hospital and medical institute campus.",
+    "lat": 20.2312541,
+    "lon": 85.7740685,
+    "source": "https://www.openstreetmap.org/way/490265841"
+  },
+  {
+    "id": "way-573405182",
+    "name": "Kalinga Stadium",
+    "category": "Sport",
+    "description": "Sports complex near Nayapalli.",
+    "lat": 20.2904618,
+    "lon": 85.8233737,
+    "source": "https://www.openstreetmap.org/way/573405182"
+  },
+  {
+    "id": "way-225868292",
+    "name": "Lingaraj Temple",
+    "category": "Heritage",
+    "description": "Temple complex in the Old Town.",
+    "lat": 20.2383654,
+    "lon": 85.8336911,
+    "source": "https://www.openstreetmap.org/way/225868292"
+  },
+  {
+    "id": "node-4556843148",
+    "name": "Nandankanan Zoological Park",
+    "category": "Nature",
+    "description": "Zoological park north of Patia.",
+    "lat": 20.3960996,
+    "lon": 85.8205637,
+    "source": "https://www.openstreetmap.org/node/4556843148"
+  },
+  {
+    "id": "node-6986325402",
+    "name": "Dhauli",
+    "category": "Locality",
+    "description": "Village south of Bhubaneswar.",
+    "lat": 20.1892094,
+    "lon": 85.844003,
+    "source": "https://www.openstreetmap.org/node/6986325402"
+  },
+  {
+    "id": "node-3141329293",
+    "name": "Rasulgarh",
+    "category": "Locality",
+    "description": "Rasulgarh Square in eastern Bhubaneswar.",
+    "lat": 20.296298,
+    "lon": 85.8596688,
+    "source": "https://www.openstreetmap.org/node/3141329293"
+  },
+  {
+    "id": "node-2450169688",
+    "name": "Nayapalli",
+    "category": "Locality",
+    "description": "Neighbourhood southwest of Kalinga Stadium.",
+    "lat": 20.2831912,
+    "lon": 85.8186698,
+    "source": "https://www.openstreetmap.org/node/2450169688"
+  },
+  {
+    "id": "node-3141329297",
+    "name": "Vani Vihar",
+    "category": "Locality",
+    "description": "Junction near Utkal University.",
+    "lat": 20.2961298,
+    "lon": 85.8414286,
+    "source": "https://www.openstreetmap.org/node/3141329297"
+  },
+  {
+    "id": "node-1051669720",
+    "name": "Master Canteen",
+    "category": "Locality",
+    "description": "Master Canteen Chowk near the railway station.",
+    "lat": 20.2684846,
+    "lon": 85.8409026,
+    "source": "https://www.openstreetmap.org/node/1051669720"
+  },
+  {
+    "id": "node-2449516669",
+    "name": "Baramunda",
+    "category": "Locality",
+    "description": "Western locality near Khandagiri.",
+    "lat": 20.2731096,
+    "lon": 85.7953289,
+    "source": "https://www.openstreetmap.org/node/2449516669"
+  }
+]

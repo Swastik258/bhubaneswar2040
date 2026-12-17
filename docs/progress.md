@@ -1,0 +1,63 @@
+# Phase 1 progress
+
+## Implemented
+
+- Local project dashboard with a demo, creation, management, search, sorting, two layouts and theme controls.
+- Cesium explorer with 2D and 3D modes, street tiles, camera controls, location search, bookmarks, layers, distance and area tools, map export and a metadata-only timeline.
+- Local preferences, graphics presets, camera restoration, responsive panels, accessible names and developer frame diagnostics.
+- Source-linked OpenStreetMap data, tests and guidance for future integration. Construction, simulation and AI remain unavailable.
+
+## Windows verification on 17 December 2026
+
+The previous staging attempt left two empty locks. With no active Git, npm or Node jobs remaining, both locks were archived under the ignored `.verify/` directory. Reads, writes and a clean install succeeded. Free space at the recheck was 73.44 GiB on D and 9.66 GiB on C. No security settings or existing browser projects were changed.
+
+| Check | Result |
+| --- | --- |
+| Node 26.13.1 and npm 12.2.3 | Manifest name, version and dependency lists exactly matched the v3 lockfile. `npm ci --prefer-offline --no-audit --no-fund` installed 284 packages. npm warned about deprecated ESLint 9 and blocked the esbuild postinstall. Vite built successfully without overriding that policy. |
+| Cesium | `npm ls` confirmed Cesium 1.138.0 and the widgets 14.3.0 override share one deduplicated engine 22.3.0. |
+| TypeScript, ESLint and Vitest | `npm run typecheck`, `npm run lint` and `npm run test` passed. All 10 tests passed, including storage protection, project state, search and WGS84 calculations. |
+| Playwright | `npm run e2e` passed all 5 Chromium tests in 1.2 minutes. Coverage includes project CRUD, live tiles and simulated failure/retry, preferences, refresh, 2D/3D, saved views, layers, drawers, resizing, fullscreen where supported, measurement and PNG download. The added test checks WebGL context release and old canvas collection across four visits. |
+| Production | `npm run build` passed. Vite built 3,790 modules in 16.34 s. The lazy engine chunk was 4,058.20 kB (1,114.52 kB gzip). Rollup stripped two misplaced Zod annotations and warned about chunk size. Compared all 389 files with the installed package byte for byte. All 110 Workers, 205 Assets, 67 Widgets and 7 ThirdParty files matched. |
+
+[Dashboard](screenshots/dashboard.png) · [3D workspace](screenshots/workspace.png) · [2D map](screenshots/2d.png)
+
+### Production browser checks
+
+Playwright drove a separate Chrome profile against `npm run preview` on 127.0.0.1:4173. The development test suite can use software WebGL. The following checks used the hardware renderer listed below.
+
+- The map reached its decoded-image ready state. The functional run observed 54 distinct successful OpenStreetMap image URLs. Screenshots and the exported PNG showed streets, landmarks and provider credits. Tab focused the dashboard link. No console errors, uncaught page errors or failed non-cancelled requests were observed in the production run.
+- Chrome created workers for typed-array transfer, heightmap vertices, terrain picking, geometry creation and geometry combination. HTTP 200 responses for createGeometry.js, approximateTerrainHeights.json, widgets.css and draco_decoder.wasm matched the installed Cesium files byte for byte.
+- A saved 2D view restored at 20.29610, 85.82450 and 14.70 km width after refresh. Switching back to 3D, three map clicks produced a 6.006 km line and a 3,676,411.1 m² triangle. Both results survived switching panels. The downloaded bhubaneswar.png was a readable 892 × 593 image with the polygon and attribution.
+
+### Viewer lifetime
+
+The production check counted one viewer and one map canvas per open project, and zero mounted viewers or map canvases on the dashboard. Heap snapshots exposed a separate problem. Cesium 1.138 cached index buffers by context on shared 16 × 16 ellipsoid tiles and 9 × 9 fill meshes. The latter showed up during camera movement. Detached canvases still referenced WebGL resources. Before cleanup, eight reopens left nine reachable canvases and the closed-page listener count grew from 285 to 355.
+
+Teardown now uses the viewer's own input handler, disconnects it, destroys the viewer, removes only the closing canvas's buffer entries and releases WebGL via the optional context-loss extension. The cache access is guarded but uses Cesium internals. Recheck both grid sizes and run the lifetime test after Cesium upgrades.
+
+With the final build, eight reopens left one reachable canvas and 223 event listeners after each close. Post-collection page heap rose from 17.90 to 19.21 MiB between closes 1 and 8. Backing storage stayed at 4.49 MiB. The repeated canvas and listener growth was resolved. This short run cannot exclude slow leaks or explain all heap growth.
+
+After the full zoom, rotation and pan sequence, the six preset changes left 1, 1, 1, 1, 2 and 2 reachable canvases on the settings page. The final two closes had 284 listeners versus 238 in the first four. Canvas counts include detached objects tracked via weak references, distinct from mounted viewers. A longer soak test is still advisable.
+
+### Performance
+
+Chrome 159.0.8154.59 ran headless with GPU enabled on Windows. The workspace WebGL 2 canvas reported **ANGLE on Intel Iris Xe Graphics (0x00009A49), Direct3D 11, vs_5_0 ps_5_0**, driver 32.0.101.7088. Hardware acceleration was active.
+
+For each viewport at device pixel ratio 1, both panels stayed open. The camera started at the default 3D view and reset between gestures. Playwright drove a right drag for zoom, Ctrl + left drag for rotation and left drag for pan, about 2.4 seconds each. The saved altitude, heading and longitude confirmed movement. FPS counts distinct animation timestamps with WebGL clears on the mounted map, using the elapsed time between first and last frame. This measures rendering activity, not monitor presentation. Heap is used JavaScript memory from Chrome DevTools after forced collection, sampled with the map open after each set of gestures.
+
+| Viewport | Graphics | Drawing buffer | Zoom FPS | Rotation FPS | Pan FPS | Heap MiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1366×768 | Low | 624×415 | 48.3 | 53.2 | 53.7 | 18.85 |
+| 1366×768 | Medium | 802×533 | 54.2 | 51.2 | 45.6 | 20.29 |
+| 1366×768 | High | 892×593 | 52.5 | 54.1 | 53.3 | 20.18 |
+| 1920×1080 | Low | 984×633 | 54.2 | 53.3 | 53.7 | 20.56 |
+| 1920×1080 | Medium | 1265×814 | 55.8 | 53.3 | 40.1 | 22.92 |
+| 1920×1080 | High | 1406×905 | 54.6 | 53.3 | 52.9 | 23.22 |
+
+These are short, sequential observations from a single browser session with caching enabled. They do not establish sustained frame rates, total browser RAM, GPU memory or performance with buildings. Other browsers, Linux and WSL were not measured.
+
+## Remaining limitations and Phase 2 readiness
+
+The Phase 1 acceptance checks passed on this Windows machine. The local checkpoint is ready for Phase 2 planning. No Phase 2 features are enabled. Establish rendering budgets and obtain licensed footprints with coverage and missing-height checks before adding buildings.
+
+Street imagery depends on provider availability. The public endpoint is for light development. Local search covers the bundled landmarks, saved points and coordinates. Landmark reference points are approximate. WGS84 measurements exclude elevation and are unsuitable for surveying. Drawings are transient. Projects are local to the current browser origin and simultaneous tabs do not merge changes.

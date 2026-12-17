@@ -1,0 +1,20 @@
+node_modules/
+.verify/
+dist/
+coverage/
+*.tmp
+*.log
+.env*
+test-results/
+playwright-report/
+.vscode/
+.DS_Store
+
+# Local credentials and diagnostic data
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+credentials*.json
+*.heapsnapshot

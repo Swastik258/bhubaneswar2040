@@ -1,0 +1,112 @@
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {Link,Navigate,useParams} from 'react-router-dom'
+import {Save,PanelRightOpen,PanelRightClose,Maximize,Minimize,Globe2,Check,Menu,ChevronDown,MapPinned} from 'lucide-react'
+import {Brand,Tools,Icon,Actions,Modal} from '@/components/layout/Common'
+
+import {Timeline} from '@/components/workspace/Timeline'
+import {Controls} from '@/components/map/Controls'
+import {Explorer,type Panel} from '@/components/workspace/Explorer'
+import {Info,Measurements,Locations} from '@/components/workspace/Panels'
+import {Layers} from '@/features/map-layers/Layers'
+import {SearchBox} from '@/features/city-explorer/SearchBox'
+import {format} from '@/features/city-explorer/search'
+import {usePlanner} from '@/stores/usePlanner'
+import {useMap} from '@/hooks/useMap'
+import type {Drawing} from '@/engines/cesium/engine'
+import {home,type Project,type Point,type Place,type Bookmark} from '@/types/model'
+
+export default function Workspace(){
+const {projectId}=useParams()
+const p=usePlanner(s=>s.projects.find(item=>item.id===projectId))
+return p?<Editor key={p.id} p={p}/>:<Navigate to="/" replace/>
+}
+
+function Editor({p}:{p:Project}){
+const {settings,projects,configure,edit,error}=usePlanner()
+const root=useRef<HTMLDivElement>(null),container=useRef<HTMLDivElement>(null)
+const [cam,setCam]=useState(p.camera??settings.home),[cursor,setCursor]=useState<Point>(cam)
+const [small,compact]=useState(innerWidth<1140),[drawer,show]=useState<'left'|'right'|null>(null)
+const [full,expanded]=useState(false),[saved,mark]=useState(false)
+const [panel,setPanel]=useState<Panel>('City View')
+const [tool,setTool]=useState<Drawing>(null),[points,setPoints]=useState<Point[]>([]),[selection,select]=useState<Place|null>(null)
+const [modal,ask]=useState<{action:'Rename'|'Delete',item:Bookmark}|{action:'Save',item:Bookmark}>()
+const left=small?drawer==='left':settings.left,right=small?drawer==='right':settings.right
+const patch=(changes:Partial<Project>)=>edit(p.id,changes)
+const toggleLeft=()=>small?show(left?null:'left'):configure({left:!left})
+const toggleRight=()=>small?show(right?null:'right'):configure({right:!right})
+function open(which:Panel){
+setPanel(which)
+
+if(small)show('right');else if(!right)configure({right:true})
+}
+function draw(t:Drawing){
+setTool(t);setPoints([]);select(null)
+if(t){open('Measurements');if(small)show(null)
+if(!p.layers.measure.visible||!p.layers.measure.opacity)patch({layers:{...p.layers,measure:{visible:true,opacity:1}}})}
+}
+function choose(place:Place,record=false){
+select(place);open('City View')
+if(record)patch({recent:[{name:place.name,lat:place.lat,lon:place.lon},...p.recent.filter(l=>l.name!==place.name)].slice(0,6)})
+const bookmark=p.bookmarks.find(b=>b===place)
+if(bookmark)engine.current?.go(bookmark)
+else if(place.name!=='Map point')engine.current?.go({...home,...place,height:3400,mode:cam.mode})
+}
+const measuring=!!tool&&panel==='Measurements'&&p.layers.measure.visible&&p.layers.measure.opacity>0
+const data=useMemo(()=>({layers:p.layers,bookmarks:p.bookmarks,tool,measuring,points,selection}),[p.layers,p.bookmarks,tool,measuring,points,selection])
+const {engine,failed,ready,tiles,stats}=useMap(container,cam,settings,data,{
+view:(v,done)=>{setCam(v);if(done){const last=usePlanner.getState().projects.find(item=>item.id===p.id)?.camera
+if(!last||last.mode!==v.mode||(['lat','lon','height','heading','pitch','roll'] as const).some(k=>Math.abs(last[k]-v[k])>1e-6))patch({camera:v})}},cursor:setCursor,
+choose:point=>{if(measuring)setPoints(list=>[...list,point]);else choose(point)}
+})
+function reset(){select(null);open('City View');engine.current?.reset();if(small)show(null)}
+function save(atSelection=true){
+const target=atSelection?selection:null
+const v=engine.current?.view()??cam
+ask({action:'Save',item:{...v,lat:target?.lat??v.lat,lon:target?.lon??v.lon,id:crypto.randomUUID(),name:target?.name??'Saved view '+(p.bookmarks.length+1),created:new Date().toISOString()}})
+}
+function finish(name:string){
+if(!modal||!name.trim())return
+const {action,item}=modal
+const changed={...item,name:name.trim()}
+patch({bookmarks:action==='Delete'?p.bookmarks.filter(b=>b.id!==item.id):action==='Rename'?p.bookmarks.map(b=>b.id===item.id?changed:b):[changed,...p.bookmarks]})
+ask(undefined);select(null);open('Saved Locations')
+}
+async function fullscreen(){
+if(document.fullscreenElement)await document.exitFullscreen()
+else if(root.current?.requestFullscreen)await root.current.requestFullscreen()
+}
+useEffect(()=>{
+const update=()=>{compact(innerWidth<1140);expanded(!!document.fullscreenElement)}
+window.addEventListener('resize',update);document.addEventListener('fullscreenchange',update)
+return()=>{window.removeEventListener('resize',update);document.removeEventListener('fullscreenchange',update)}
+},[])
+useEffect(()=>{if(saved){const timer=setTimeout(()=>mark(false),1800);return()=>clearTimeout(timer)}},[saved])
+const fullProps={full,toggle:fullscreen}
+
+return <div className="workspace" ref={root}>
+<header className="top flex items-center">
+{small&&<Icon label="Explorer menu" icon={Menu} onClick={toggleLeft}/>}<Brand/>
+<details className="projectMenu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}><summary title="Switch project"><span>{p.name}</span><ChevronDown size={15}/></summary><div className="popup"><Link to="/">All projects</Link>{projects.map(item=><Link key={item.id} to={'/workspace/'+item.id}>{item.name}</Link>)}</div></details>
+<Icon label="Save project" icon={saved?Check:Save} onClick={()=>{patch({camera:engine.current?.view()??cam});mark(true)}}/>
+<nav className="flex items-center"><button className="current" onClick={()=>open('City View')}><Globe2 size={16}/>City Explorer</button>{['City Builder','Simulations','Analytics','AI Planner'].map(name=><button key={name} disabled title="Available in a future phase">{name}<sup>SOON</sup></button>)}</nav>
+<Tools><Icon label="Fullscreen" icon={full?Minimize:Maximize} onClick={fullscreen}/></Tools></header>
+<div className="body">
+{small&&drawer&&<button aria-label="Close drawer" className="scrim" onClick={()=>show(null)}/>}
+{(!small||left)&&<Explorer open={left} active={panel} project={p} pick={open} toggle={toggleLeft}/>}
+<div className="middle"><main className={'map '+(measuring?'drawing':'')} data-ready={ready} data-tiles={tiles} data-mode={cam.mode}>
+<div ref={container} className="canvasHost"/>
+<SearchBox project={p} choose={l=>choose(l,true)}/>
+{!right&&<Icon label="Show information panel" className="panelToggle" icon={PanelRightOpen} onClick={toggleRight}/>}
+<Controls map={engine} cam={cam} tool={measuring?tool:null} select={draw} save={()=>save(false)} layers={()=>open('Map Layers')} reset={reset} {...fullProps}/>
+{failed?<div className="notice" role="alert">Cesium could not render. Check WebGL 2 support. <button onClick={()=>location.reload()}>Retry</button></div>:!ready?<div className="notice">Starting Cesium…</div>:p.layers.base.visible&&tiles!=='ready'&&<div className="notice">{tiles==='loading'?'Loading street tiles…':<>Some map tiles failed to load. <button onClick={()=>engine.current?.retry()}>Retry</button></>}</div>}
+{settings.perf&&<div className="perf">{stats||'Move the camera to sample FPS'}</div>}
+{measuring&&<button className="drawingTip" onClick={()=>open('Measurements')}>{tool==='distance'?'Distance':'Area'} · {points.length} points · View results</button>}
+<a className="credit" target="_blank" rel="noreferrer" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+</main>
+<Timeline year={p.year} change={year=>patch({year})}/></div>
+{right&&<aside className="info"><div className="flex items-center justify-between panelHead"><h3>{panel==='City View'?'Overview':panel}</h3><Icon label="Hide information panel" icon={PanelRightClose} onClick={toggleRight}/></div>
+{panel==='City View'?<Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/>:panel==='Map Layers'?<Layers value={p.layers} change={layers=>patch({layers})}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
+<div className="status flex items-center gap-5"><MapPinned size={14}/><span>{format(cursor)}</span><span>{(cam.height/1000).toFixed(2)} km</span><b>{cam.mode}</b><span className="hint">Drag to pan · Scroll to zoom · Ctrl + drag to tilt or rotate in 3D</span><span className="ml-auto">{error?'Storage error':saved?'Project saved':'● Local project'}</span></div>
+{modal&&<Modal title={modal.action+' location'} close={()=>ask(undefined)}><form onSubmit={e=>{e.preventDefault();finish(String(new FormData(e.currentTarget).get('name')??modal.item.name))}}>
+{modal.action==='Delete'?<p>Delete “{modal.item.name}”?</p>:<label>Location name<input name="name" required pattern={String.raw`.*\S.*`} maxLength={100} defaultValue={modal.item.name} onFocus={e=>e.target.select()}/></label>}<Actions label={modal.action+' location'} danger={modal.action==='Delete'} close={()=>ask(undefined)}/></form></Modal>}
+</div>}
