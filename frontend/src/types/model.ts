@@ -4,11 +4,11 @@ export type Point=z.infer<typeof point>
 export const view=point.extend({height:z.number().min(1).max(100000000),heading:z.number(),pitch:z.number(),roll:z.number(),mode:z.enum(['2D','3D'])})
 export type View=z.infer<typeof view>
 export const home:View={lat:20.2961,lon:85.8245,height:24500,heading:0,pitch:-Math.PI/2,roll:0,mode:'3D'}
-export const layers={base:'Base map',landmarks:'Landmark markers',saved:'Saved locations',grid:'Coordinate grid',measure:'Measurements'}
+export const layers={base:'Base map',buildings:'3D Buildings',landmarks:'Landmark markers',saved:'Saved locations',grid:'Coordinate grid',measure:'Measurements'}
 export type Layer=keyof typeof layers
 const layer=z.object({visible:z.boolean(),opacity:z.number().min(0).max(1)})
-const layerSet=z.record(z.enum(['base','landmarks','saved','grid','measure']),layer)
-export const defaults=():z.infer<typeof layerSet>=>Object.fromEntries(Object.keys(layers).map(id=>[id,{visible:id!=='grid',opacity:id==='grid'?.55:1}])) as z.infer<typeof layerSet>
+const layerSet=z.strictObject({base:layer,buildings:layer.default({visible:false,opacity:1}),landmarks:layer,saved:layer,grid:layer,measure:layer})
+export const defaults=():z.infer<typeof layerSet>=>Object.fromEntries(Object.keys(layers).map(id=>[id,{visible:id!=='grid'&&id!=='buildings',opacity:id==='grid'?.55:1}])) as z.infer<typeof layerSet>
 const title=z.string().trim().min(1).max(100)
 const bookmark=view.extend({id:z.string(),name:title,created:z.string()})
 export type Bookmark=z.infer<typeof bookmark>

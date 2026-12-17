@@ -18,8 +18,8 @@ return <>
 <h3 className="flex items-center gap-2"><MapPin size={17}/>Bhubaneswar</h3><p>Odisha, India</p>
 <dl><dt>{selection?'Selected':'Camera'} coordinates</dt><dd>{format(selection??cam)}</dd><dt>{cam.mode==='2D'?'Map width':'Altitude'}</dt><dd data-testid="height">{(cam.height/1000).toFixed(2)} km</dd>
 <dt>Map mode</dt><dd>{cam.mode} {cam.mode==='3D'?'globe':'map'}</dd>
-<dt>Active layers</dt><dd title={active.map(([k])=>layers[k as keyof typeof layers]).join(', ')}>{active.length} / 5</dd></dl>
-<small>WGS84 ellipsoid · No elevation or 3D buildings</small></section>
+<dt>Active layers</dt><dd title={active.map(([k])=>layers[k as keyof typeof layers]).join(', ')}>{active.length} / {Object.keys(layers).length}</dd></dl>
+<small>WGS84 ellipsoid · No terrain elevation</small></section>
 <section><h4>Project information</h4><h3>{p.name}</h3>{p.description&&<p>{p.description}</p>}
 <dl><dt>Target year</dt><dd>{p.year}</dd><dt>Created</dt><dd>{date(p.created)}</dd><dt>Last saved</dt><dd title={p.saved}>{date(p.saved)}</dd></dl>
 <button className="link" onClick={saved}>Saved locations ({p.bookmarks.length}) <ArrowRight size={14}/></button></section>

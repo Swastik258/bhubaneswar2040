@@ -4,9 +4,13 @@ import {streets,type TileState} from './provider'
 import {home,type View,type Settings,type Place,type Point,type Project} from '@/types/model'
 import {landmarks} from '@/features/city-explorer/search'
 
+import {buildingLayer} from './buildings'
+import type {Building,LoadState} from '@/features/buildings/patia'
 export type Drawing='distance'|'area'|null
-export type SceneData={layers:Project['layers'],bookmarks:Project['bookmarks'],points:Point[],measuring:boolean,tool:Drawing,selection:Place|null}
+export type SceneData={building:Building|null,layers:Project['layers'],bookmarks:Project['bookmarks'],points:Point[],measuring:boolean,tool:Drawing,selection:Place|null}
 export interface Callbacks{
+building:(b:Building)=>void
+status:(s:LoadState)=>void
 view:(value:View,save:boolean)=>void
 choose:(p:Place)=>void
 cursor:(value:Point)=>void
@@ -72,9 +76,11 @@ let base=baseMap()
 const grid=new ImageryLayer(new GridImageryProvider({cells:4,color:Color.CYAN,glowWidth:0,backgroundColor:Color.TRANSPARENT}))
 imageryLayers.add(grid)
 const dots=scene.primitives.add(new PointPrimitiveCollection()) as PointPrimitiveCollection
+const buildings=buildingLayer(viewer,cb.status)
 let data:SceneData
 function draw(next:SceneData){
 data=next
+buildings.update(data.layers.buildings,data.building)
 const {layers,bookmarks,selection,points,tool}=data
 base.show=layers.base.visible;base.alpha=layers.base.opacity
 grid.show=layers.grid.visible;grid.alpha=layers.grid.opacity
@@ -107,6 +113,7 @@ function go(v:View,duration=.95){
 camera.cancelFlight()
 if(v.mode!==view().mode){
 if(v.mode==='2D')scene.morphTo2D(0);else scene.morphTo3D(0)
+buildings.sync()
 }
 const options={destination:Cartesian3.fromDegrees(v.lon,v.lat,v.height),orientation:{heading:v.heading,pitch:v.pitch,roll:v.roll}}
 if(duration)camera.flyTo({...options,duration})
@@ -129,6 +136,8 @@ events.setInputAction(({position:xy}:{position:Cartesian2})=>{
 const p=ground(xy)
 if(!p)return
 const place=!data?.measuring&&scene.pick(xy)?.id
+const building=buildings.pick(place)
+if(building)return cb.building(building)
 cb.choose(place?.name?place:{...p,name:'Map point'})
 },ScreenSpaceEventType.LEFT_CLICK)
 events.setInputAction(({position:xy}:{position:Cartesian2})=>{
@@ -154,9 +163,13 @@ cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBuf
 frames=1;start=time
 }
 })
-return {draw,view,go,
+return {draw,view,go,buildings,
 reset:()=>go({...home,mode:view().mode}),
-mode:()=>go({...view(),mode:view().mode==='3D'?'2D':'3D',pitch:home.pitch,roll:0},0),
+mode:()=>{
+const current=view()
+const center=ground(new Cartesian2(scene.canvas.clientWidth/2,scene.canvas.clientHeight/2))
+go({...current,...center,mode:current.mode==='3D'?'2D':'3D',pitch:home.pitch,roll:0},0)
+},
 zoom:(factor:number)=>go({...view(),height:C.clamp(view().height*factor,50,39000000)},.32),
 north:()=>go({...view(),heading:0,roll:0},.4),
 retry:()=>{imageryLayers.remove(base);base=baseMap();draw(data)},
@@ -176,6 +189,7 @@ scene.requestRender()
 destroy(){
   generation++
   observer.disconnect()
+  buildings.destroy()
   events.destroy()
   changed();stopped();stats();failed()
   const canvas=scene.canvas

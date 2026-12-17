@@ -15,6 +15,8 @@ import {useMap} from '@/hooks/useMap'
 import type {Drawing} from '@/engines/cesium/engine'
 import {home,type Project,type Point,type Place,type Bookmark} from '@/types/model'
 
+import type {Building} from '@/features/buildings/patia'
+import {BuildingPanel} from '@/features/buildings/BuildingPanel'
 export default function Workspace(){
 const {projectId}=useParams()
 const p=usePlanner(s=>s.projects.find(item=>item.id===projectId))
@@ -27,6 +29,7 @@ const root=useRef<HTMLDivElement>(null),container=useRef<HTMLDivElement>(null)
 const [cam,setCam]=useState(p.camera??settings.home),[cursor,setCursor]=useState<Point>(cam)
 const [small,compact]=useState(innerWidth<1140),[drawer,show]=useState<'left'|'right'|null>(null)
 const [full,expanded]=useState(false),[saved,mark]=useState(false)
+const [building,inspect]=useState<Building|null>(null)
 const [panel,setPanel]=useState<Panel>('City View')
 const [tool,setTool]=useState<Drawing>(null),[points,setPoints]=useState<Point[]>([]),[selection,select]=useState<Place|null>(null)
 const [modal,ask]=useState<{action:'Rename'|'Delete',item:Bookmark}|{action:'Save',item:Bookmark}>()
@@ -40,25 +43,38 @@ setPanel(which)
 if(small)show('right');else if(!right)configure({right:true})
 }
 function draw(t:Drawing){
-setTool(t);setPoints([]);select(null)
+inspect(null);setTool(t);setPoints([]);select(null)
 if(t){open('Measurements');if(small)show(null)
 if(!p.layers.measure.visible||!p.layers.measure.opacity)patch({layers:{...p.layers,measure:{visible:true,opacity:1}}})}
 }
 function choose(place:Place,record=false){
-select(place);open('City View')
+inspect(null);select(place);open('City View')
 if(record)patch({recent:[{name:place.name,lat:place.lat,lon:place.lon},...p.recent.filter(l=>l.name!==place.name)].slice(0,6)})
 const bookmark=p.bookmarks.find(b=>b===place)
 if(bookmark)engine.current?.go(bookmark)
 else if(place.name!=='Map point')engine.current?.go({...home,...place,height:3400,mode:cam.mode})
 }
 const measuring=!!tool&&panel==='Measurements'&&p.layers.measure.visible&&p.layers.measure.opacity>0
-const data=useMemo(()=>({layers:p.layers,bookmarks:p.bookmarks,tool,measuring,points,selection}),[p.layers,p.bookmarks,tool,measuring,points,selection])
-const {engine,failed,ready,tiles,stats}=useMap(container,cam,settings,data,{
-view:(v,done)=>{setCam(v);if(done){const last=usePlanner.getState().projects.find(item=>item.id===p.id)?.camera
+const data=useMemo(()=>({building,layers:p.layers,bookmarks:p.bookmarks,tool,measuring,points,selection}),[building,p.layers,p.bookmarks,tool,measuring,points,selection])
+const {status,engine,failed,ready,tiles,stats}=useMap(container,cam,settings,data,{
+view:(v,done)=>{if(v.mode==='2D'&&building)inspect(null);setCam(v);if(done){const last=usePlanner.getState().projects.find(item=>item.id===p.id)?.camera
 if(!last||last.mode!==v.mode||(['lat','lon','height','heading','pitch','roll'] as const).some(k=>Math.abs(last[k]-v[k])>1e-6))patch({camera:v})}},cursor:setCursor,
+building:b=>{select(null);inspect(b);open('City View')},
 choose:point=>{if(measuring)setPoints(list=>[...list,point]);else choose(point)}
 })
-function reset(){select(null);open('City View');engine.current?.reset();if(small)show(null)}
+function explore(){
+inspect(null);select(null)
+patch({layers:{...p.layers,buildings:{visible:true,opacity:p.layers.buildings.opacity||1}}})
+engine.current?.buildings.explore()
+if(small)show(null)
+}
+useEffect(()=>{
+if(!building||modal)return
+const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')inspect(null)}
+window.addEventListener('keydown',escape)
+return()=>window.removeEventListener('keydown',escape)
+},[building,modal])
+function reset(){inspect(null);select(null);open('City View');engine.current?.reset();if(small)show(null)}
 function save(atSelection=true){
 const target=atSelection?selection:null
 const v=engine.current?.view()??cam
@@ -105,7 +121,7 @@ return <div className="workspace" ref={root}>
 </main>
 <Timeline year={p.year} change={year=>patch({year})}/></div>
 {right&&<aside className="info"><div className="flex items-center justify-between panelHead"><h3>{panel==='City View'?'Overview':panel}</h3><Icon label="Hide information panel" icon={PanelRightClose} onClick={toggleRight}/></div>
-{panel==='City View'?<Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/>:panel==='Map Layers'?<Layers value={p.layers} change={layers=>patch({layers})}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
+{panel==='City View'?<><BuildingPanel building={building} status={status} ready={ready} explore={explore} reset={reset} clear={()=>inspect(null)} focus={()=>{if(building)engine.current?.buildings.focus(building);if(small)show(null)}}/><Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/></>:panel==='Map Layers'?<Layers status={status} retry={()=>engine.current?.buildings.load()} value={p.layers} change={layers=>{if(!layers.buildings.visible||!layers.buildings.opacity)inspect(null);patch({layers})}}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
 <div className="status flex items-center gap-5"><MapPinned size={14}/><span>{format(cursor)}</span><span>{(cam.height/1000).toFixed(2)} km</span><b>{cam.mode}</b><span className="hint">Drag to pan · Scroll to zoom · Ctrl + drag to tilt or rotate in 3D</span><span className="ml-auto">{error?'Storage error':saved?'Project saved':'● Local project'}</span></div>
 {modal&&<Modal title={modal.action+' location'} close={()=>ask(undefined)}><form onSubmit={e=>{e.preventDefault();finish(String(new FormData(e.currentTarget).get('name')??modal.item.name))}}>
 {modal.action==='Delete'?<p>Delete “{modal.item.name}”?</p>:<label>Location name<input name="name" required pattern={String.raw`.*\S.*`} maxLength={100} defaultValue={modal.item.name} onFocus={e=>e.target.select()}/></label>}<Actions label={modal.action+' location'} danger={modal.action==='Delete'} close={()=>ask(undefined)}/></form></Modal>}

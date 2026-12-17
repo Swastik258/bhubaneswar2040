@@ -61,3 +61,13 @@ These are short, sequential observations from a single browser session with cach
 The Phase 1 acceptance checks passed on this Windows machine. The local checkpoint is ready for Phase 2 planning. No Phase 2 features are enabled. Establish rendering budgets and obtain licensed footprints with coverage and missing-height checks before adding buildings.
 
 Street imagery depends on provider availability. The public endpoint is for light development. Local search covers the bundled landmarks, saved points and coordinates. Landmark reference points are approximate. WGS84 measurements exclude elevation and are unsuitable for surveying. Drawings are transient. Projects are local to the current browser origin and simultaneous tabs do not merge changes.
+
+## Phase 2.1 — Patia buildings
+
+The existing Cesium viewer lazy-loads 623 unique OSM buildings in one primitive. Explore Patia frames the extract. Selection, per-project visibility and opacity, retry and camera restoration work in the workspace. Extrusions hide in 2D. See [Patia](screenshots/phase-2-1/patia-3d.png) and [selection](screenshots/phase-2-1/building-selection.png).
+
+The building-only subset of the supplied osmtogeojson [extract](https://api.openstreetmap.org/api/0.6/map.json?bbox=85.817,20.347,85.836,20.365) is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Coverage is partial. Height priority is mapped metres or feet, floors × 3 m, category, then 9 m. No features have mapped heights or levels. All 623 heights are estimates, one apartment building at 15 m and 622 fallbacks at 9 m.
+
+Typecheck, lint, 15 Vitest tests, production build and 6 Playwright tests passed. All 6 also passed against the production preview in Chrome. Live imagery, picking, opacity, camera refresh, bookmarks and PNG export were checked. A development file watcher reported EBUSY on a concurrent preview test download at teardown.
+
+Chrome on Intel Iris Xe via D3D11 at 1920×1080 Medium measured 57.5 FPS zoom, 52.9 rotation and 35.8 pan in isolation. Samples counted distinct WebGL clear frames over ~2.4 seconds per gesture. Rotation fell to 20.9 FPS during concurrent build and test load. Sustained performance and larger datasets remain unverified.
