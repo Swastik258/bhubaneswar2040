@@ -1,9 +1,10 @@
+import {trafficDefaults} from '@/types/traffic'
 import {create} from 'zustand'
 import {localRepository,type Repository} from '@/services/repository'
 import {visualDefaults,defaults,initial,type Data,type Details,type Project,type Settings} from '@/types/model'
 const now=()=>new Date().toISOString()
 export const demo:Details={name:"Bhubaneswar 2040",year:2040,description:"Explore Bhubaneswar, Odisha, India."}
-function make(details:Details,id:string):Project{return {...details,id,created:now(),saved:now(),camera:null,visual:visualDefaults(),layers:defaults(),bookmarks:[],recent:[]}}
+function make(details:Details,id:string):Project{return {...details,id,created:now(),saved:now(),camera:null,traffic:trafficDefaults(),visual:visualDefaults(),layers:defaults(),bookmarks:[],recent:[]}}
 interface Store extends Data{
 error:string
 add:(details:Details,source?:Project,isDemo?:boolean)=>string

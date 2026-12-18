@@ -1,3 +1,4 @@
+import {trafficSchema,trafficDefaults} from './traffic'
 import {z} from 'zod'
 export const point=z.object({lat:z.number().min(-90).max(90),lon:z.number().min(-180).max(180)})
 export type Point=z.infer<typeof point>
@@ -23,7 +24,7 @@ const visualSchema=z.object({
 })
 export type Visual=z.infer<typeof visualSchema>
 export const visualDefaults=()=>visualSchema.parse({})
-const project=z.object({visual:visualSchema.default(visualDefaults),id:z.string(),name:title,description:z.string(),year:z.number().int().min(2026).max(2050),created:z.string(),saved:z.string(),camera:view.nullable(),bookmarks:bookmark.array(),recent:place.array(),layers:layerSet})
+const project=z.object({traffic:trafficSchema.default(trafficDefaults),visual:visualSchema.default(visualDefaults),id:z.string(),name:title,description:z.string(),year:z.number().int().min(2026).max(2050),created:z.string(),saved:z.string(),camera:view.nullable(),bookmarks:bookmark.array(),recent:place.array(),layers:layerSet})
 export type Project=z.infer<typeof project>
 export type Details=Pick<Project,'name'|'description'|'year'>
 const settings=z.object({theme:z.enum(['Dark','Light','System']),quality:z.enum(['Automatic','Low','Medium','High']),units:z.enum(['km','m']),left:z.boolean(),right:z.boolean(),perf:z.boolean(),home:view})

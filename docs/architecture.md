@@ -23,6 +23,34 @@ The viewer starts without a default base layer, geocoder, sky, expensive lightin
 
 The geographic grid uses Cesium's geographic tiling scheme. One point primitive collection holds local, saved, selected and drawing vertices. Transient entities show geodesic lines and polygon fills. The viewer renders on demand with an infinite simulation-time threshold. Low, Medium, Automatic and High cap pixel scale at 0.7, 0.9, 1.0 and 1.35 respectively, bounded by device pixel ratio. The optional overlay samples rendered frames during movement. It displays the last sample while idle.
 
+## Scalable geographic rendering
+
+The offline pipeline is `frontend/scripts/generate_patita_tiles.py`. It reads
+the checked-in Patia GeoJSON snapshots, validates polygon rings and
+coordinates, deduplicates stable OSM feature IDs and writes
+`frontend/public/tiles/patia/`. The output is grouped into approximately
+500 metre longitude/latitude grids and packaged as hierarchical Cesium
+`1.1` 3D Tiles with region bounding volumes and B3DM building content.
+
+The pipeline metadata and root tileset are source-linked: `ODbL 1.0`,
+`© OpenStreetMap contributors`, stable building IDs and estimated-versus-mapped
+height provenance. A future regional import should add a bounded
+GeoJSON/GeoPackage conversion stage and additional root children rather than
+changing the viewer or introducing a second renderer.
+
+`src/engines/cesium/streaming.ts` owns one Cesium 3D Tiles primitive. It uses
+camera-dependent SSE refinement, dynamic SSE, cache budgets, moving-camera
+request culling and bounded tile-cache overflow. The static Patia primitive
+is retained as a fallback until streamed B3DM batching and stable feature
+picking are browser-verified. 2D mode and Map View do not activate the
+streaming primitive.
+
+Automatic quality starts at a 0.80 resolution scale, uses six-sample frame
+averages, and applies hysteresis and cooldown before moving to 0.65 during
+sustained frame stalls. Low, Medium and High use 0.65, 0.80 and 1.00
+resolution scales respectively. The tileset cache is tuned from 96 MB for Low
+to 384 MB for High.
+
 ## Geographic sources
 
 The 20 local entries were extracted from OpenStreetMap via Overpass. Nodes use their recorded coordinates. Ways use the bounding-box centre returned by out center. Named districts use reference points where necessary, including Sailashree Vihar, Infocity Road, Jayadev Vihar Square and Rasulgarh Square. These are navigation aids, not surveyed boundaries. The project card uses a simplified SVG rendering of OSM street geometry around the initial view. The application does not query Overpass or Nominatim at runtime.

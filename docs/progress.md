@@ -56,6 +56,44 @@ For each viewport at device pixel ratio 1, both panels stayed open. The camera s
 
 These are short, sequential observations from a single browser session with caching enabled. They do not establish sustained frame rates, total browser RAM, GPU memory or performance with buildings. Other browsers, Linux and WSL were not measured.
 
+## Phase 2.4 — Scalable 3D Tiles foundation
+
+An offline, standard-library Python pipeline now validates the bundled Patia
+OpenStreetMap GeoJSON, removes duplicate building IDs and rejects invalid
+footprints. It generated 13 hierarchical B3DM tiles containing 623 stable
+building features, with a 500 metre-class geographical subdivision and
+`tileset.json` metadata. The generated data retains feature IDs, mapped or
+estimated heights, building kinds, names and height-source attribution.
+
+Cesium has a streaming tileset module for bounded cache budgets, progressive
+loading, cancellation of obsolete requests, dynamic screen-space error and
+request culling. The original single-primitive Patia renderer remains the
+verified runtime fallback. The tileset handoff is intentionally conservative:
+it is loaded and validated without replacing the fallback until browser-side
+batch and stable-feature verification passes.
+
+The live traffic implementation uses a 30 Hz fixed simulation, 10 Hz visual
+publish cadence, 10-12 Hz batch updates, a distance-capped render volume,
+shared livery/material work and camera-follow controls. Density starts at 20,
+50 or 100 moving vehicles. Rush Hour 150 remains available only as a bounded
+stress case.
+
+Browser verification on this checkpoint:
+
+- TypeScript, ESLint and 35 Vitest tests passed.
+- Production build passed and copied 13 generated tiles and `tileset.json`
+  into `dist/tiles/patia/`.
+- Traffic, workspace, provider, and reopening Playwright checks passed.
+- The visual Playwright test found the existing selection/presentation
+  regression; streamed feature rendering could not be marked verified, so the
+  static renderer remains primary.
+
+The workload must not be reported as a measured FPS target. Sustained Iris Xe
+benchmarks, frame stalls, heap growth and GPU memory for 20/50/100 vehicles
+remain unmeasured in this checkpoint. Full-Bhubaneswar expansion requires
+licensed regional data, adjacent-region ingestion and a successful runtime
+B3DM/picking comparison before the static renderer is removed.
+
 ## Remaining limitations and Phase 2 readiness
 
 The Phase 1 acceptance checks passed on this Windows machine. The local checkpoint is ready for Phase 2 planning. No Phase 2 features are enabled. Establish rendering budgets and obtain licensed footprints with coverage and missing-height checks before adding buildings.

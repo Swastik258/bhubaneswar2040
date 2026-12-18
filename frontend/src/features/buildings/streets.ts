@@ -19,7 +19,19 @@ const widths = new Map(
     secondary_link: 5,
   }),
 )
-type Tags = {highway:string,width?:string,lanes?:string,sidewalk?:string}
+type Tags = {
+  highway: string
+  name?: string
+  oneway?: string
+  maxspeed?: string
+  junction?: string
+  layer?: string
+  bridge?: string
+  tunnel?: string
+  width?: string
+  lanes?: string
+  sidewalk?: string
+}
 export function width(p: Tags) {
   const value = /^(\d+(?:\.\d+)?)\s*(m|ft)?$/i.exec(p.width?.trim()??'')
   const metres = value ? +value[1] * (value[2]?.toLowerCase() === 'ft' ? 0.3048 : 1) : 0
@@ -36,6 +48,10 @@ export type Street = {
   width: number
   kind: string
   lanes: number
+  name?: string
+  direction?: number
+  limit?: number
+  level: number
   sidewalk: boolean
 }
 type Feature = { id: string; properties: Tags; geometry: { type: string; coordinates: number[][] } }
@@ -56,6 +72,14 @@ export function streets(features: Feature[]) {
       .filter(([x, y], i, a) => !i || x !== a[i - 1][0] || y !== a[i - 1][1])
     if (points.length < 2) continue
     seen.add(id)
+    const oneway = p.oneway?.trim().toLowerCase()
+    const level = /^-?\d+$/.test(p.layer?.trim() ?? '')
+      ? Number(p.layer)
+      : p.bridge && !['no', 'false', '0'].includes(p.bridge.toLowerCase())
+        ? 1
+        : p.tunnel && !['no', 'false', '0'].includes(p.tunnel.toLowerCase())
+          ? -1
+          : 0
     const major = ['primary', 'secondary', 'tertiary'].includes(p.highway)
     result.push({
       id,
@@ -64,6 +88,18 @@ export function streets(features: Feature[]) {
       path: ['footway', 'path', 'pedestrian'].includes(p.highway),
       width: width(p),
       kind: p.highway,
+      name: p.name,
+      direction:
+        oneway === '-1'
+          ? -1
+          : ['yes', '1', 'true'].includes(oneway ?? '') ||
+              (!oneway && p.junction === 'roundabout')
+            ? 1
+            : undefined,
+      limit: /^\d+(\.\d+)?\s*(km\/h|mph)?$/i.test(p.maxspeed ?? '')
+        ? parseFloat(p.maxspeed!) * (/mph/i.test(p.maxspeed!) ? 1.609344 : 1)
+        : undefined,
+      level,
       lanes: /^[1-9]$/.test(p.lanes??'') ? Number(p.lanes) : major ? 2 : 1,
       sidewalk: ['both', 'yes'].includes(p.sidewalk??''),
     })
@@ -89,7 +125,10 @@ export function streets(features: Feature[]) {
       paired &&
       !features.find((f) => f.id === r.id && ('width' in f.properties || 'lanes' in f.properties))
     )
-      r.width = Math.max(5.5, r.width / 2)
+      {
+        r.width = Math.max(5.5, r.width / 2)
+        r.direction ??= 1
+      }
   }
   return result
 }

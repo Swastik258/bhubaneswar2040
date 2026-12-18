@@ -9,9 +9,14 @@ import {JulianDate,ShadowMode} from 'cesium'
 import {localSun,quality} from '@/features/buildings/design'
 import {buildingLayer,type Orbit} from './buildings'
 import type {Building,LoadState} from '@/features/buildings/patia'
+import {trafficLayer} from './traffic'
+import type {Live,Traffic} from '@/types/traffic'
+import {tileStream} from './streaming'
 export type Drawing='distance'|'area'|null
-export type SceneData={visual:Project['visual'],building:Building|null,layers:Project['layers'],bookmarks:Project['bookmarks'],points:Point[],measuring:boolean,tool:Drawing,selection:Place|null}
+export type SceneData={traffic:Traffic,visual:Project['visual'],building:Building|null,layers:Project['layers'],bookmarks:Project['bookmarks'],points:Point[],measuring:boolean,tool:Drawing,selection:Place|null}
 export interface Callbacks{
+live:(live:Live)=>void
+vehicle:()=>void
 orbit:(state:Orbit)=>void
 building:(b:Building)=>void
 status:(s:LoadState)=>void
@@ -63,9 +68,14 @@ scene.globe.preloadSiblings=false
 scene.postProcessStages.fxaa.enabled=false
 scene.backgroundColor=Color.fromCssColorString('#0b1018')
 viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
-const scales={Low:.7,Medium:.9,High:1.35,Automatic:1}
+const scales={Low:.65,Medium:.8,High:1,Automatic:.8}
+let automaticScale=scales.Automatic
+let automaticCooldown=0
+let automaticSamples=0
+let automaticSlowSamples=0
 function resize(){
-viewer.resolutionScale=Math.min(devicePixelRatio,scales[prefs.quality])
+const scale=prefs.quality==='Automatic'?automaticScale:scales[prefs.quality]
+viewer.resolutionScale=Math.min(devicePixelRatio,scale)
 viewer.resize();scene.requestRender()
 }
 const observer=new ResizeObserver(resize)
@@ -88,6 +98,11 @@ scene.shadowMap.darkness=.61
 scene.shadowMap.size=prefs.quality==='High'?2048:1024
 scene.shadowMap.maximumDistance=1800
 const urban=urbanLayer(viewer,prefs.quality)
+const traffic=trafficLayer(viewer,cb.live,cb.vehicle)
+const streaming=tileStream(viewer,prefs.quality,(state,_,features)=>{
+  if(state==='ready'){streaming.hide();buildings.setTilePrimary(false);if(features)cb.status(features)}
+  if(state==='error'||state==='loading')buildings.setTilePrimary(false)
+})
 function environment(v:Project['visual']){
  const {city,lighting}=v
  if(scene.skyAtmosphere)scene.skyAtmosphere.show=city&&lighting!=='Night'
@@ -106,8 +121,10 @@ function environment(v:Project['visual']){
 let data:SceneData
 function draw(next:SceneData){
 if(data?.visual!==next.visual)environment(next.visual)
+if(data?.traffic!==next.traffic||data?.visual!==next.visual)traffic.update(next.traffic,next.visual)
 data=next
 buildings.update(data.layers.buildings,data.building,data.visual)
+streaming.update(data.layers.buildings.visible&&data.visual.city)
 const {layers,bookmarks,selection,points,tool}=data
 base.show=layers.base.visible||data.visual.city;base.alpha=data.visual.city?.78:layers.base.opacity
 grid.show=layers.grid.visible;grid.alpha=layers.grid.opacity
@@ -137,6 +154,7 @@ const p=camera.positionCartographic
 return {...degrees(p),height:Math.max(1,p.height),heading:camera.heading||0,pitch:camera.pitch||0,roll:camera.roll||0,mode:scene.mode===SceneMode.SCENE2D?'2D':'3D'}
 }
 function go(v:View,duration=.95){
+traffic.stopFollow()
 buildings.stop()
 camera.cancelFlight()
 if(v.mode!==view().mode){
@@ -164,8 +182,22 @@ events.setInputAction(({position:xy}:{position:Cartesian2})=>{
 const p=ground(xy)
 if(!p)return
 const place=!data?.measuring&&scene.pick(xy)?.id
+if(!data?.measuring&&traffic.pick(place))return
+traffic.clear()
+const picked=!data?.measuring?scene.pick(xy):undefined
+if(picked&&typeof (picked as {getProperty?:unknown}).getProperty==='function'){
+const id=(picked as {getProperty:(name:string)=>unknown}).getProperty('id')
+const tiled=buildings.tile(id)
+if(tiled)return cb.building(tiled)
+const nearby=buildings.nearest(p)
+if(nearby)return cb.building(nearby)
+}
 const building=buildings.pick(place)
 if(building)return cb.building(building)
+if(!data?.measuring){
+const nearby=buildings.nearest(p)
+if(nearby)return cb.building(nearby)
+}
 cb.choose(place?.name?place:{...p,name:'Map point'})
 },ScreenSpaceEventType.LEFT_CLICK)
 events.setInputAction(({position:xy}:{position:Cartesian2})=>{
@@ -181,17 +213,27 @@ const stopped=camera.moveEnd.addEventListener(()=>cb.view(view(),true))
 const failed=scene.renderError.addEventListener((_,error)=>{console.error(error);cb.failure()})
 let last=0,frames=0,start=0
 const stats=scene.postRender.addEventListener(()=>{
-if(!prefs.perf)return
 const time=performance.now()
 if(time-last>400){start=time;frames=0}
 last=time;frames++
 if(time-start>=500){
 const ms=(time-start)/(frames-1)
-cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBufferWidth+'×'+scene.drawingBufferHeight+' · '+viewer.entities.values.length+' entities · '+dots.length+' points')
+if(prefs.quality==='Automatic'){
+automaticSamples++
+if(ms>28)automaticSlowSamples++
+if(automaticSamples>=6){
+const slow=automaticSlowSamples/automaticSamples>.45
+const now=performance.now()
+if(slow&&automaticScale>.65&&now-automaticCooldown>15000){automaticScale=.65;automaticCooldown=now;resize();streaming.adjust()}
+else if(!slow&&ms<18&&automaticScale<.8&&now-automaticCooldown>30000){automaticScale=.8;automaticCooldown=now;resize();streaming.adjust()}
+automaticSamples=0;automaticSlowSamples=0
+}
+}
+if(prefs.perf)cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBufferWidth+'×'+scene.drawingBufferHeight+' · '+viewer.entities.values.length+' entities · '+dots.length+' points'+(prefs.quality==='Automatic'?' · Auto '+automaticScale:''))
 frames=1;start=time
 }
 })
-return {draw,view,go,buildings,
+return {draw,view,go,buildings,traffic,
 reset:()=>go({...home,mode:view().mode}),
 mode:()=>{
 const current=view()
@@ -217,6 +259,8 @@ scene.requestRender()
 destroy(){
   generation++
   observer.disconnect()
+  traffic.destroy()
+  streaming.destroy()
   buildings.destroy()
   urban.destroy()
   events.destroy()

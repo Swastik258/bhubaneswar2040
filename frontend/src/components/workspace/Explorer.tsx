@@ -1,7 +1,7 @@
 import {Globe2,Layers3,Bookmark,MapPin,Ruler,Route,TrainFront,Building2,Hospital,GraduationCap,Trees,Factory,Plane,Zap,Car,Users,ChartNoAxesCombined,Leaf,Droplets,PanelLeftClose,House,LockKeyhole,FolderOpen,PanelLeftOpen} from 'lucide-react'
 import {Icon} from '../layout/Common'
 import type {Project} from '@/types/model'
-const items={'City View':Globe2,'Map Layers':Layers3,'Saved Locations':Bookmark,Landmarks:MapPin,Measurements:Ruler}
+const items={'City View':Globe2,'Live City':Car,'Map Layers':Layers3,'Saved Locations':Bookmark,Landmarks:MapPin,Measurements:Ruler}
 export type Panel=keyof typeof items
 const future={'Infrastructure':{'Roads and Highways':Route,'Metro and Railways':TrainFront,'Residential Buildings':House,'Commercial Buildings':Building2,Hospitals:Hospital,'Educational Institutions':GraduationCap,Parks:Trees,'Industrial Areas':Factory,Airports:Plane,Utilities:Zap},'Future simulations':{Traffic:Car,Population:Users,Economy:ChartNoAxesCombined,Environment:Leaf,Electricity:Zap,'Water Supply':Droplets}}
 export function Explorer({project,active,open,pick,toggle}:{project:Project,active:Panel,open:boolean,pick:(p:Panel)=>void,toggle:()=>void}){

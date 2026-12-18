@@ -1,3 +1,9 @@
+.liveChip{position:absolute;left:15px;top:68px;display:flex;align-items:center;gap:7px;padding:9px 12px;background:var(--panel);border:1px solid var(--border);border-radius:9px;box-shadow:0 2px 8px #0002;font-weight:600}
+.liveChip b{color:var(--accent)}
+.livePanel{display:grid;gap:10px}
+.livePanel select,.livePanel input[type=range]{width:100%;margin-top:6px}
+.livePanel .link{margin:0}
+@container(max-width:920px){.liveChip{top:auto;bottom:64px}}
 .wideMap aside,.wideMap .timeline,.wideMap .scrim,.wideMap .panelToggle{display:none}
 @media(max-width:700px){.wideMap .top nav,.wideMap .projectMenu{display:none}.wideMap .top{justify-content:space-between}}
 .restoreLayout{background:var(--primary);color:white;padding:7px 12px;border-radius:7px;white-space:nowrap;font-weight:600;font-size:12px}

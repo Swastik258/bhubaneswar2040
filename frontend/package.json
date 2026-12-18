@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
+    "tiles": "py scripts/generate_patita_tiles.py",
     "preview": "vite preview",
     "e2e": "playwright test"
   },

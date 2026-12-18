@@ -17,9 +17,9 @@ import {
 } from 'cesium'
 import { loadBuildings, type Building, type LoadState } from '@/features/buildings/patia'
 import { design, quality, renderedHeight, type Preset } from '@/features/buildings/design'
-import { degrees, framing, loadStreets, type Street } from '@/features/buildings/streets'
+import { degrees, framing, loadStreets, project, type Street } from '@/features/buildings/streets'
 import { appearance, decorate, facadeMaterial } from './facade'
-import { times, visualDefaults, type Settings, type Visual, type Project } from '@/types/model'
+import { times, visualDefaults, type Settings, type Visual, type Project, type Point } from '@/types/model'
 
 const palette = ['#d4c5b2', '#c8c9c6', '#e0cfb3', '#efe8dc', '#9fb4c2', '#bc9982'].map((c) =>
   Color.fromCssColorString(c),
@@ -42,7 +42,8 @@ export function buildingLayer(
   let primitive: Primitive | undefined, bounds: BoundingSphere | undefined
   let loading = false,
     disposed = false,
-    explorePending = false
+    explorePending = false,
+    tilePrimary = false
   let visible = false,
     opacity = 1,
     selected: Building | null = null
@@ -129,7 +130,7 @@ export function buildingLayer(
       primitive.getGeometryInstanceAttributes(key).color = Tint.toValue(tint(b))
   }
   function sync() {
-    if (primitive) primitive.show = visible && opacity > 0 && scene.mode === SceneMode.SCENE3D
+    if (primitive) primitive.show = visible && opacity > 0 && !tilePrimary && scene.mode === SceneMode.SCENE3D
     scene.requestRender()
   }
   function focus(b?: Building, view: Preset = 'Architectural View') {
@@ -278,6 +279,27 @@ export function buildingLayer(
     sync,
     load,
     focus,
+    setTilePrimary(value: boolean) {
+      tilePrimary = value
+      sync()
+    },
+    tile(id: unknown) {
+      return typeof id === 'string' ? index.get(id)?.building : undefined
+    },
+    nearest(point: Point) {
+      let best: Building | undefined
+      let distance = 150
+      for (const { building } of index.values()) {
+        const [lon, lat] = project([building.lon, building.lat])
+        const [x, y] = project([point.lon, point.lat])
+        const range = Math.hypot(lon - x, lat - y)
+        if (range < distance) {
+          distance = range
+          best = building
+        }
+      }
+      return best
+    },
     explore(view: Preset = 'Architectural View') {
       preset = view
       if (primitive) focus(undefined, preset)
