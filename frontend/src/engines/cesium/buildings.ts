@@ -17,6 +17,7 @@ import {
 } from 'cesium'
 import { loadBuildings, type Building, type LoadState } from '@/features/buildings/patia'
 import { design, quality, renderedHeight, type Preset } from '@/features/buildings/design'
+import { degrees, framing, loadStreets, type Street } from '@/features/buildings/streets'
 import { appearance, decorate, facadeMaterial } from './facade'
 import { times, visualDefaults, type Settings, type Visual, type Project } from '@/types/model'
 
@@ -48,6 +49,8 @@ export function buildingLayer(
   let visual = visualDefaults(),
     atlas: Material | undefined
   let center: BoundingSphere | undefined,
+    anchor: ReturnType<typeof framing> | undefined,
+    roads: Street[] = [],
     preset: Preset = 'Architectural View'
   let orbit: Orbit = 'Stopped',
     frame = 0,
@@ -137,20 +140,40 @@ export function buildingLayer(
     camera.cancelFlight()
     if (scene.mode !== SceneMode.SCENE3D) scene.morphTo3D(0)
     sync()
-    const low = view === 'Low Altitude View'
-    const range = b ? Math.max(76, sphere.radius * 3.6) : overview ? sphere.radius * 3.7 : low ? 97 : 315
+    if (!b && view === 'Street Perspective' && anchor && roads.length) {
+      camera.flyTo({
+        destination: Cartesian3.fromDegrees(...degrees(anchor.street), 5.8),
+        orientation: { heading: anchor.heading + Math.PI, pitch: -0.045, roll: 0 },
+        duration: 1.5,
+      })
+      return
+    }
+    const low = view === 'Low Altitude View',
+      aerial = view === 'Aerial View'
+    const range = b
+      ? Math.max(53, sphere.radius * 3.2)
+      : overview
+        ? sphere.radius * 3.7
+        : aerial
+          ? 630
+          : low
+            ? 92
+            : 204
     const pitch = b
-      ? -0.46
+      ? -0.45
       : view === 'Top-Down View'
         ? -Math.PI / 2
         : overview
           ? -0.92
-          : low
-            ? -0.32
-            : -0.49
+          : aerial
+            ? -0.76
+            : low
+              ? -0.36
+              : -0.57
+    const heading = anchor ? anchor.heading + Math.PI - 0.32 : 1.2
     camera.flyToBoundingSphere(sphere, {
       duration: 1.25,
-      offset: new HeadingPitchRange(view === 'Top-Down View' ? 0 : 0.56, pitch, range),
+      offset: new HeadingPitchRange(view === 'Top-Down View' ? 0 : heading, pitch, range),
     })
   }
   function build(list: Building[]) {
@@ -186,18 +209,8 @@ export function buildingLayer(
     }
     bounds = BoundingSphere.fromBoundingSpheres([...index.values()].map((item) => item.sphere))
     if (!center) {
-      // Pick the footprint with the most neighbours inside a 100 m radius.
-      const spheres = Array.from(index.values(), (item) => item.sphere)
-      let best = 0
-      for (const sphere of spheres) {
-        let score = 0
-        for (const other of spheres)
-          if (Cartesian3.distanceSquared(sphere.center, other.center) < 10000) score++
-        if (score > best) {
-          best = score
-          center = sphere
-        }
-      }
+      anchor = framing(list, roads)
+      center = new BoundingSphere(Cartesian3.fromDegrees(...degrees(anchor.target)), 15)
     }
     primitive = scene.primitives.add(
       new Primitive({
@@ -218,7 +231,8 @@ export function buildingLayer(
     loading = true
     status('loading')
     try {
-      const list = await loadBuildings()
+      const [list, lines] = await Promise.all([loadBuildings(), loadStreets().catch(() => [])])
+      roads = lines
       if (!disposed) build(list)
     } catch (error) {
       if (!disposed) console.warn('Patia layer unavailable', error)

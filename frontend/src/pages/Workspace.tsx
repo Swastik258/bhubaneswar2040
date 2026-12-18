@@ -32,6 +32,7 @@ const root=useRef<HTMLDivElement>(null),container=useRef<HTMLDivElement>(null)
 const [cam,setCam]=useState(p.camera??settings.home),[cursor,setCursor]=useState<Point>(cam)
 const [small,compact]=useState(innerWidth<1140),[drawer,show]=useState<'left'|'right'|null>(null)
 const [full,expanded]=useState(false),[saved,mark]=useState(false)
+const [wide,widen]=useState(false)
 const [immersive,immerse]=useState(false)
 useEffect(()=>{
  if(!immersive)return
@@ -48,7 +49,7 @@ const patch=(changes:Partial<Project>)=>edit(p.id,changes)
 const toggleLeft=()=>small?show(left?null:'left'):configure({left:!left})
 const toggleRight=()=>small?show(right?null:'right'):configure({right:!right})
 function open(which:Panel){
-setPanel(which)
+setPanel(which);widen(false)
 
 if(small)show('right');else if(!right)configure({right:true})
 }
@@ -74,10 +75,13 @@ building:b=>{select(null);inspect(b);open('City View')},
 choose:point=>{if(measuring)setPoints(list=>[...list,point]);else choose(point)}
 })
 const options={v:visual,change:(changes:Partial<Visual>)=>{
+ if(changes.city&&!visual.city&&(!p.layers.buildings.visible||cam.height>3500)){explore();return}
  if(changes.city&&cam.mode==='2D')engine.current?.mode()
+ if(changes.city===false)widen(false)
  patch({visual:{...p.visual,...changes}})
 }}
 function explore(preset?:Preset){
+if(!preset)widen(true)
 inspect(null);select(null)
 patch({visual:{...p.visual,city:preset?p.visual.city:true},layers:{...p.layers,buildings:{visible:true,opacity:p.layers.buildings.opacity||1}}})
 engine.current?.buildings.explore(preset)
@@ -114,13 +118,14 @@ return()=>{window.removeEventListener('resize',update);document.removeEventListe
 useEffect(()=>{if(saved){const timer=setTimeout(()=>mark(false),1800);return()=>clearTimeout(timer)}},[saved])
 const fullProps={full,toggle:fullscreen}
 
-return <div className={immersive?"workspace immersive":"workspace"} ref={root}>
+const expandedMap=wide&&typeof status==='number'&&!immersive
+return <div className={immersive?'workspace immersive':expandedMap?'workspace wideMap':'workspace'} ref={root}>
 <header className="top flex items-center">
-{small&&<Icon label="Explorer menu" icon={Menu} onClick={toggleLeft}/>}<Brand/>
+{small&&<Icon label="Explorer menu" icon={Menu} onClick={()=>{widen(false);toggleLeft()}}/>}<Brand/>
 <details className="projectMenu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}><summary title="Switch project"><span>{p.name}</span><ChevronDown size={15}/></summary><div className="popup"><Link to="/">All projects</Link>{projects.map(item=><Link key={item.id} to={'/workspace/'+item.id}>{item.name}</Link>)}</div></details>
 <Icon label="Save project" icon={saved?Check:Save} onClick={()=>{patch({camera:engine.current?.view()??cam});mark(true)}}/>
 <nav className="flex items-center"><button className="current" onClick={()=>open('City View')}><Globe2 size={16}/>City Explorer</button>{['City Builder','Simulations','Analytics','AI Planner'].map(name=><button key={name} disabled title="Available in a future phase">{name}<sup>SOON</sup></button>)}</nav>
-<Tools><Icon label="Fullscreen" icon={full?Minimize:Maximize} onClick={fullscreen}/></Tools></header>
+<Tools>{expandedMap&&<button className="restoreLayout" onClick={()=>widen(false)}>Restore layout</button>}<Icon label="Fullscreen" icon={full?Minimize:Maximize} onClick={fullscreen}/></Tools></header>
 <div className="body">
 {small&&drawer&&<button aria-label="Close drawer" className="scrim" onClick={()=>show(null)}/>}
 {(!small||left)&&<Explorer open={left} active={panel} project={p} pick={open} toggle={toggleLeft}/>}

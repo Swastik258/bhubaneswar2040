@@ -87,3 +87,19 @@ Typecheck, lint, 20 unit tests, build and 7 Playwright tests passed, including a
 | Phase 2.2 Architectural View | 49.5 | 57.9 | 35.0 |
 
 Chrome D3D11, 1265×814 buffer, shadows off, same ~2.4 s gestures and WebGL clear sampling as Phase 2.1. After collection, JS heap grew from 19.67 MiB to 23.74 on reopen 1 and 25.30 on reopen 8. One active canvas, old contexts released, listener count settled at 302. Long-session memory and GPU allocations remain unverified. Future checks should cover close-range clipping, shadow edges and wall indexing after Cesium upgrades.
+
+## Visual quality recovery
+
+The [baseline](screenshots/visual-recovery/before-city-view.png) reproduced the empty ground at 148 m. City View hid OSM behind a uniform surface, and cluster scoring ignored roads. All 623 supplied building polygons were present. [Explore Patia](screenshots/visual-recovery/after-city-view.png) now opens near a busy mapped corridor at 110 m and 32.7° below horizontal. It temporarily collapses panels and the timeline. Aerial and street presets complement the restored layout and immersive controls.
+
+The same attributed OSM extract supplied 707 highway lines. Metre-width ribbons with rounded joins are composited into georeferenced Cesium imagery tiles. Muted OSM remains underneath for loading and failure recovery. No width, lane or sidewalk tags were supplied. Widths, pavement, inferred medians on opposed carriageways and major-road markings are illustrative. The extract contains no mapped parks, water or tree points. Optional deterministic landscaping uses eight shared billboard sprites with 1,128 / 2,601 / 3,337 placements on Low / Medium / High. Automatic uses Medium density. Facade masks, entrances, roof coping, shadows and golden-hour light improve depth. All heights remain estimates.
+
+Typecheck, ESLint, 23 unit tests, production build and all seven Playwright tests on both development and production passed. Inspected [nine production screenshots](screenshots/visual-recovery/) and checked muted-map recovery with the street request blocked.
+
+| Intel Iris Xe, 1920×1080 Medium | Zoom FPS | Rotate FPS | Pan FPS |
+| --- | ---: | ---: | ---: |
+| Phase 2.1 baseline | 57.5 | 52.9 | 35.8 |
+| Recovery at prior 891 m camera | 32.9 | 26.9 | 37.7 |
+| Recovery at new 110 m camera | 51.7 | 52.1 | 40.1 |
+
+Isolated Chrome D3D11 production run with panels restored, 1278×830 drawing buffer and ~2.4 s gestures. Mean intervals between WebGL clear frames at 110 m were 19.4 / 19.2 / 24.9 ms. Wide-view rotation missed 30 FPS. Playwright click to visible selection controls took 951 ms initially and 78–135 ms on five repeats. After garbage collection, JS heap measured 35.88 MiB initially, 45.84 after one reopen and 47.81 after eight. Listener counts settled at 302, one canvas remained active and sampled WebGL errors were zero. Teardown tests verified context loss and old canvas collection. Longer-term heap growth, GPU memory, exact junction geometry and close-range collision avoidance remain limitations.

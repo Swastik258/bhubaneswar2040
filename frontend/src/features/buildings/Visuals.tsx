@@ -50,6 +50,7 @@ export function AppearanceSettings({ level, ...props }: Options & { level: Setti
     roofs: 'Roof details',
     shadows: 'Soft shadows',
     variation: 'Illustrative Height Variation',
+    landscaping: 'Illustrative Landscaping',
     markers: 'Landmark markers in City View',
     muted: 'Muted map in City View',
   }
@@ -58,8 +59,8 @@ export function AppearanceSettings({ level, ...props }: Options & { level: Setti
       <h4>Building appearance</h4>
       <Modes {...props} />
       <small>
-        City View hides raster labels with the map. Muted imagery retains printed labels. Facades and lit
-        windows are illustrative.
+        Patia roads use estimated widths. Muted map replaces rendered streets. Facades and lit windows
+        are illustrative.
       </small>
       <Lighting {...props} />
       <label>
@@ -160,8 +161,12 @@ export function VisualToolbar({
       )}
       {(props.v.city || props.v.variation) && (
         <span className="visualNote">
-          {props.v.city && (props.v.muted ? 'Muted map' : 'Neutral ground')}
-          {props.v.city ? ' · Illustrative facades' : ''}
+          {props.v.city && (props.v.muted ? 'Muted map' : 'Patia · partial coverage')}
+          {props.v.city
+            ? props.v.landscaping
+              ? ' · Illustrative trees & facades'
+              : ' · Illustrative facades'
+            : ''}
           {props.v.variation ? ' · Illustrative heights' : ''}
         </span>
       )}

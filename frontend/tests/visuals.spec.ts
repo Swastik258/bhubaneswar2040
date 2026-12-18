@@ -4,6 +4,10 @@ test('City materials, selection restoration, orbit, immersive layout and viewer 
 }) => {
   test.setTimeout(360000)
   const errors: string[] = []
+  let regions = 0
+  page.on('request', (request) => {
+    if (/\/streets(?:-[\w-]+)?\.json/.test(request.url())) regions++
+  })
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
     if (
@@ -17,25 +21,36 @@ test('City materials, selection restoration, orbit, immersive layout and viewer 
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.goto('/workspace/demo')
   await button('Explore Patia in 3D').click()
-  await expect(page.getByTestId('height')).toHaveText('0.15 km')
+  await expect(button('Restore layout')).toBeVisible()
+  await expect(page.locator('.timeline')).toBeHidden()
+  await expect(page.locator('.explorer')).toBeHidden()
+  await expect
+    .poll(() => canvas.evaluate((c) => (c.clientWidth * c.clientHeight) / (innerWidth * innerHeight)))
+    .toBeGreaterThan(0.85)
+  await expect(page.locator('.map')).toHaveAttribute('data-urban', 'ready')
+  await button('Restore layout').click()
+  await expect(page.getByTestId('height')).toHaveText('0.11 km')
   await expect(button('City View visualization')).toHaveAttribute('aria-pressed', 'true')
   await button('Map View').click()
+  await expect(page.locator('.map')).toHaveAttribute('data-urban', 'off')
   await expect(page.locator('.map')).toHaveAttribute('data-tiles', 'ready')
   await button('City View visualization').click()
-  const region = { x: 930, y: 490, width: 36, height: 32 }
+  const region = { x: 922, y: 484, width: 36, height: 32 }
   const sample = () => page.screenshot({ clip: region })
   await expect(page.locator('.visualNote')).toBeVisible()
   // React updates the controls before Cesium presents the new lighting.
   // Wait for a visible change and two matching rendered samples.
-  const afternoon = await sample()
+  const daylight = await sample()
   await page.locator('.visualBar select[aria-label="Lighting preset"]').selectOption('Morning')
-  let initial = afternoon
-  await expect.poll(async () => {
-    const current = await sample()
-    const stable = current.equals(initial) && !current.equals(afternoon)
-    initial = current
-    return stable
-  }).toBe(true)
+  let initial = daylight
+  await expect
+    .poll(async () => {
+      const current = await sample()
+      const stable = current.equals(initial) && !current.equals(daylight)
+      initial = current
+      return stable
+    })
+    .toBe(true)
   await canvas.click({ position: { x: 720, y: 430 } })
   await expect(button('Clear selection')).toBeVisible()
   await expect.poll(async () => initial.equals(await sample())).toBe(false)
@@ -54,6 +69,7 @@ test('City materials, selection restoration, orbit, immersive layout and viewer 
   await page.keyboard.press('Escape')
   await expect(page.locator('.timeline')).toBeVisible()
   await button('Map Layers').click()
+  await page.getByLabel('Illustrative Landscaping').uncheck()
   await page.getByLabel('Illustrative Height Variation').check()
   await page.getByLabel('Procedural windows').uncheck()
   await expect(page.locator('.visualNote')).toContainText('Illustrative heights')
@@ -79,6 +95,8 @@ test('City materials, selection restoration, orbit, immersive layout and viewer 
     await expect(button('City View visualization')).toHaveAttribute('aria-pressed', 'true')
   }
   await button('Map Layers').click()
+  expect(regions).toBe(1)
+  await expect(page.getByLabel('Illustrative Landscaping')).not.toBeChecked()
   await expect(page.getByLabel('Procedural windows')).not.toBeChecked()
   await expect(page.getByLabel('Illustrative Height Variation')).toBeChecked()
   await expect

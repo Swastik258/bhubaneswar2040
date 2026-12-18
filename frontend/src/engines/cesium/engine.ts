@@ -4,7 +4,8 @@ import {streets,type TileState} from './provider'
 import {home,type View,type Settings,type Place,type Point,type Project} from '@/types/model'
 import {landmarks} from '@/features/city-explorer/search'
 
-import {Material,JulianDate,ShadowMode} from 'cesium'
+import {urbanLayer} from './urban'
+import {JulianDate,ShadowMode} from 'cesium'
 import {localSun,quality} from '@/features/buildings/design'
 import {buildingLayer,type Orbit} from './buildings'
 import type {Building,LoadState} from '@/features/buildings/patia'
@@ -46,12 +47,13 @@ function releaseEllipsoidBuffers(canvas: HTMLCanvasElement) {
 
 export function createMap(container:HTMLDivElement,initial:View,prefs:Settings,cb:Callbacks){
 const viewer=new Viewer(container,{
-animation:false,timeline:false,infoBox:false,selectionIndicator:false,homeButton:false,fullscreenButton:false,sceneModePicker:false,navigationHelpButton:false,geocoder:false,baseLayerPicker:false,baseLayer:false,skyBox:false,skyAtmosphere:false,shadows:false,terrainProvider:new EllipsoidTerrainProvider(),sceneMode:initial.mode==='2D'?SceneMode.SCENE2D:SceneMode.SCENE3D,mapMode2D:MapMode2D.ROTATE,requestRenderMode:true,maximumRenderTimeChange:Infinity,msaaSamples:1,showRenderLoopErrors:false
+animation:false,timeline:false,infoBox:false,selectionIndicator:false,homeButton:false,fullscreenButton:false,sceneModePicker:false,navigationHelpButton:false,geocoder:false,baseLayerPicker:false,baseLayer:false,skyBox:false,shadows:false,terrainProvider:new EllipsoidTerrainProvider(),sceneMode:initial.mode==='2D'?SceneMode.SCENE2D:SceneMode.SCENE3D,mapMode2D:MapMode2D.ROTATE,requestRenderMode:true,maximumRenderTimeChange:Infinity,msaaSamples:1,showRenderLoopErrors:false
 })
 const {scene,camera,imageryLayers}=viewer
 const controller=scene.screenSpaceCameraController
 controller.maximumZoomDistance=40000000
-controller.minimumZoomDistance=40
+controller.minimumZoomDistance=4
+controller.enableCollisionDetection=true
 controller.tiltEventTypes=[CameraEventType.MIDDLE_DRAG,CameraEventType.PINCH,{eventType:CameraEventType.LEFT_DRAG,modifier:KeyboardEventModifier.CTRL}]
 scene.globe.showGroundAtmosphere=false
 scene.globe.baseColor=Color.fromCssColorString('#233146')
@@ -79,32 +81,27 @@ let base=baseMap()
 const grid=new ImageryLayer(new GridImageryProvider({cells:4,color:Color.CYAN,glowWidth:0,backgroundColor:Color.TRANSPARENT}))
 imageryLayers.add(grid)
 const dots=scene.primitives.add(new PointPrimitiveCollection()) as PointPrimitiveCollection
-const buildings=buildingLayer(viewer,cb.status,prefs.quality,cb.orbit)
+const buildings=buildingLayer(viewer,status=>{cb.status(status);if(typeof status==='number')urban.retry()},prefs.quality,cb.orbit)
 viewer.clock.shouldAnimate=false
 scene.shadowMap.softShadows=true
 scene.shadowMap.darkness=.61
 scene.shadowMap.size=prefs.quality==='High'?2048:1024
 scene.shadowMap.maximumDistance=1800
-const groundMaterial=new Material({fabric:{type:'PatiaGround',uniforms:{tone:new Color()},source:`
-czm_material czm_getMaterial(czm_materialInput inputData){
- czm_material m=czm_getDefaultMaterial(inputData);
- vec2 p=inputData.st*240000.;
- m.diffuse=tone.rgb*(.98+.017*sin(p.x)*cos(p.y)+.012*sin(5.*p.x+3.*p.y));
- m.alpha=tone.a;
- return m;
-}`}})
+const urban=urbanLayer(viewer,prefs.quality)
 function environment(v:Project['visual']){
- const {city,lighting,muted}=v
+ const {city,lighting}=v
+ if(scene.skyAtmosphere)scene.skyAtmosphere.show=city&&lighting!=='Night'
+ scene.fog.enabled=city
+ scene.fog.density=.00013
+ scene.globe.maximumScreenSpaceError=city?(prefs.quality==='Low'?2.5:1.3):(prefs.quality==='Low'?3:2)
+ urban.update(v)
  viewer.clock.currentTime=JulianDate.fromDate(localSun(city?lighting:'Afternoon'))
  const shadow=quality(prefs.quality,v).shadow
  scene.shadowMap.enabled=shadow
  scene.globe.shadows=shadow?ShadowMode.RECEIVE_ONLY:ShadowMode.DISABLED
- scene.backgroundColor=Color.fromCssColorString(city?({Morning:'#ded6c9',Afternoon:'#b8cedc',Evening:'#eab390',Night:'#0b1325'})[lighting]:'#0b1018')
- scene.globe.material=city?groundMaterial:undefined
- const ground=Color.fromCssColorString(({Morning:'#b5afa1',Afternoon:'#b7b4aa',Evening:'#9f8878',Night:'#252e40'})[lighting])
- Color.multiplyByScalar(ground,.8+.2*v.intensity,ground)
- ground.alpha=muted?.72:1
- groundMaterial.uniforms.tone=ground
+ scene.backgroundColor=Color.fromCssColorString(city?({Morning:'#ded6c9',Afternoon:'#b8cedc','Golden Hour':'#f4c38d',Evening:'#eab390',Night:'#0b1325'})[lighting]:'#0b1018')
+ base.saturation=city?.36:1
+ base.brightness=city?(lighting==='Night'?.32:.8):1
 }
 let data:SceneData
 function draw(next:SceneData){
@@ -112,7 +109,7 @@ if(data?.visual!==next.visual)environment(next.visual)
 data=next
 buildings.update(data.layers.buildings,data.building,data.visual)
 const {layers,bookmarks,selection,points,tool}=data
-base.show=layers.base.visible&&(!data.visual.city||data.visual.muted);base.alpha=layers.base.opacity
+base.show=layers.base.visible||data.visual.city;base.alpha=data.visual.city?.78:layers.base.opacity
 grid.show=layers.grid.visible;grid.alpha=layers.grid.opacity
 dots.removeAll()
 function dot(p:Point,id:Place|undefined,color:string,size:number,opacity:number){
@@ -201,9 +198,9 @@ const current=view()
 const center=ground(new Cartesian2(scene.canvas.clientWidth/2,scene.canvas.clientHeight/2))
 go({...current,...center,mode:current.mode==='3D'?'2D':'3D',pitch:home.pitch,roll:0},0)
 },
-zoom:(factor:number)=>go({...view(),height:C.clamp(view().height*factor,50,39000000)},.32),
+zoom:(factor:number)=>go({...view(),height:C.clamp(view().height*factor,4,39000000)},.32),
 north:()=>go({...view(),heading:0,roll:0},.4),
-retry:()=>{imageryLayers.remove(base);base=baseMap();draw(data)},
+retry:()=>{imageryLayers.remove(base);base=baseMap();environment(data.visual);draw(data)},
 screenshot:()=>{
 const off=scene.postRender.addEventListener(()=>{
 off()
@@ -221,7 +218,7 @@ destroy(){
   generation++
   observer.disconnect()
   buildings.destroy()
-  scene.globe.material=undefined;groundMaterial.destroy()
+  urban.destroy()
   events.destroy()
   changed();stopped();stats();failed()
   const canvas=scene.canvas

@@ -18,7 +18,7 @@ test('Patia retry, selection, layer preferences and viewer teardown', async ({ p
   await button('Retry buildings').click()
   await expect(count).toBeVisible()
   await button('City View').click()
-  await expect(page.getByTestId('height')).toHaveText('0.15 km')
+  await expect(page.getByTestId('height')).toHaveText('0.11 km')
   await canvas.click({ position: { x: 720, y: 430 } })
   await expect(page.locator('.selected')).toContainText('Estimated')
   await expect(page.locator('.selected a')).toHaveAttribute(

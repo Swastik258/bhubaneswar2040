@@ -2,6 +2,8 @@ import type { Building } from './patia'
 import type { Settings, Visual } from '@/types/model'
 export const cameras = [
   'City Overview',
+  'Aerial View',
+  'Street Perspective',
   'Architectural View',
   'Low Altitude View',
   'Top-Down View',
@@ -10,7 +12,13 @@ export type Preset = (typeof cameras)[number]
 export function localSun(time: Visual['lighting']) {
   // Fixed equinox day in Bhubaneswar, IST (UTC+05:30).
   return new Date(
-    Date.UTC(2026, 2, 20, { Morning: 8, Afternoon: 14, Evening: 17, Night: 21 }[time], -330),
+    Date.UTC(
+      2026,
+      2,
+      20,
+      { Morning: 8, Afternoon: 14, 'Golden Hour': 16, Evening: 17, Night: 21 }[time],
+      -330,
+    ),
   )
 }
 export function quality(level: Settings['quality'], v: Visual) {
@@ -38,7 +46,7 @@ const kinds = new Map(
   }),
 )
 const colors = [
-  ['#cfc3af', '#d5d3ca', '#c6bdb1', '#bbbfc1', '#ded5bf', '#c2b3a5'],
+  ['#e4b692', '#ebe4d3', '#c7d7cc', '#b1cbda', '#f1d39c', '#cb907d', '#dfcfb4', '#e8dbcd'],
   ['#e6d8c1', '#e9e2ce', '#d6c6b2'],
   ['#849ba7', '#99acb6'],
   ['#cec6ba', '#ddd6ca'],
@@ -86,14 +94,18 @@ export function atlas(high: boolean) {
         ctx.fillRect(x, y, w, h)
       }
       rect('#fa0000', 0, 0, 100, 100)
-      rect('#b70000', 0, 1, 100, 3)
-      rect('#ff0000', 0, 4, 100, 2)
+      rect('#9d0000', 0, 2, 100, 4)
+      rect('#ff0000', 0, 0, 100, 3)
       if (row === 6) for (let i = 5; i < 100; i += 15) rect('#ca0000', i, 6, 1, 94)
-      const w = row === 2 ? 92 : row === 6 ? 70 : [49, 58, 65, 43][variant]
+      const w = row === 2 ? 92 : row === 6 ? 70 : [44, 51, 55, 41][variant]
       const h = row === 2 ? 80 : row === 6 ? 22 : row === 3 ? 62 : 50
       const x = 50 - w / 2,
         y = row === 2 ? 10 : 21
-      rect('#c30000', x - 2, y - 2, w + 4, h + 6)
+      rect('#aa0000', x - 3, y - 3, w + 6, h + 6)
+      if (row !== 2 && row !== 6) {
+        rect('#990000', x - 7, y - 2, w + 14, 8)
+        rect('#ff0000', x - 8, y - 6, w + 16, 5)
+      }
       rect('#460000', x, y, w, h)
       rect('#00ff00', x + 2, y + 2, w - 4, h - 4)
       rect('#510000', 49, y, 2, h)
@@ -104,10 +116,11 @@ export function atlas(high: boolean) {
         rect('#630000', x + w * 0.76, y, 1, h)
         rect('#b30000', x - 3, y + h + 2, w + 6, 2)
       }
-      if (row === 3) {
+      if (row === 3 || (row <= 1 && variant === 1)) {
         rect('#ae0000', 6, 70, 88, 19)
         rect('#ec0000', 6, 70, 88, 13)
-        rect('#520000', 6, 66, 88, 2)
+        rect('#520000', 6, 64, 88, 2)
+        for (let rail = 8; rail < 96; rail += 8) rect('#520000', rail, 65, 1.4, 7)
       }
       if (row === 4) rect('#0000ff', 0, 77, 100, 6)
       if (row === 5) rect('#aa0000', x - 5, y - 4, w + 10, 4)

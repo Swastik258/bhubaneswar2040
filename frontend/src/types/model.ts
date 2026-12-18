@@ -14,12 +14,12 @@ const bookmark=view.extend({id:z.string(),name:title,created:z.string()})
 export type Bookmark=z.infer<typeof bookmark>
 export const place=point.extend({name:z.string()})
 export type Place=z.infer<typeof place>
-export const times=['Morning','Afternoon','Evening','Night'] as const
+export const times=['Morning','Afternoon','Golden Hour','Evening','Night'] as const
 const visualSchema=z.object({
  city:z.boolean().default(false), materials:z.boolean().default(true), windows:z.boolean().default(true),
- roofs:z.boolean().default(true),variation:z.boolean().default(false),shadows:z.boolean().default(false),
- lighting:z.enum(times).default('Afternoon'),intensity:z.number().min(.5).max(1.4).default(1),
- muted:z.boolean().default(false),markers:z.boolean().default(false)
+ roofs:z.boolean().default(true),variation:z.boolean().default(false),shadows:z.boolean().default(true),
+ lighting:z.enum(times).default('Golden Hour'),intensity:z.number().min(.5).max(1.4).default(1),
+ landscaping:z.boolean().default(true),muted:z.boolean().default(false),markers:z.boolean().default(false)
 })
 export type Visual=z.infer<typeof visualSchema>
 export const visualDefaults=()=>visualSchema.parse({})
