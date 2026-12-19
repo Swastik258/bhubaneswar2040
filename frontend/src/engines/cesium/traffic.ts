@@ -5,18 +5,23 @@ import {network} from '@/features/traffic/network'
 import {TrafficFlow,type Car} from '@/features/traffic/simulation'
 import {idle,type Live,type Traffic} from '@/types/traffic'
 import {fleet,library,world} from './fleet'
-import type {Visual} from '@/types/model'
+import type {Settings,Visual} from '@/types/model'
 
 async function prepare(){
  const [roads,buildings,models]=await Promise.all([loadStreets(),loadBuildings(),library()])
  return {graph:network(roads,buildings),focus:framing(buildings,roads).street,models}
 }
 let cache:Promise<Awaited<ReturnType<typeof prepare>>>|undefined
-export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>void){
+export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>void,level:Settings['quality']){
  const {scene,camera}=viewer
  let flow:TrafficFlow|undefined,batch:ReturnType<typeof fleet>|undefined,selected:Car|undefined
+ let updateDuration=0
  let version=0,running=0,prior=0,frames=0,start=0,fps=0,night=false,following=false,heading=0,signature='',disposed=false
+ let detailScale=1,visualState:Visual|undefined
  let options:Traffic
+ function shadowsEnabled(){
+ return !!visualState?.city&&visualState.shadows&&visualState.lighting!=='Night'&&level!=='Low'&&level!=='Performance'&&level!=='Automatic'
+ }
  function publish(){
  const c=selected,e=c?.route[c.index].edge
  report({time:flow?.time??0,active:flow?.cars.length??0,moving:flow?.cars.filter(v=>v.speed>.2).length??0,fps,paused:flow?.paused??false,following,
@@ -42,7 +47,9 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  const dt=prior?Math.min(.25,(now-prior)/1000):0
  prior=now
  if(!flow.paused&&batch.primitive.ready){
- flow.advance(dt)
+ const updateStart=performance.now()
+ const steps=flow.advance(dt)
+ if(steps)updateDuration=(performance.now()-updateStart)/steps
  if(following&&selected){
  const difference=Math.PI/2-selected.yaw-heading
  heading+=Math.atan2(Math.sin(difference),Math.cos(difference))*(1-Math.exp(-dt*5))
@@ -70,7 +77,10 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  }
  function update(next:Traffic,visual:Visual){
  options=next
+ visualState=visual
  night=visual.lighting==='Night'
+ batch?.setShadows(shadowsEnabled())
+ batch?.adjust(detailScale)
  const key=next.enabled&&visual.city?next.density:''
  if(key===signature){
  if(flow){flow.options=next;refresh()}
@@ -85,13 +95,13 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  if(disposed||version!==token)return
  flow=new TrafficFlow(graph,options,focus)
  flow.paused=paused
- if(flow.cars.length){batch=fleet(viewer,flow,models);running=requestAnimationFrame(frame)}
+ if(flow.cars.length){batch=fleet(viewer,flow,models,shadowsEnabled());batch.adjust(detailScale);running=requestAnimationFrame(frame)}
  publish()
  }).catch(error=>{
  if(version===token&&!disposed){console.warn('Traffic unavailable',error);release();report({...idle,error:true})}
  })
  }
- return {update,stopFollow,clear,
+ return {update,stopFollow,clear,updateDuration:()=>updateDuration,adjust:(scale:number)=>{detailScale=Math.max(.5,Math.min(1,scale));batch?.adjust(detailScale)},
  pick(id:unknown){
  const car=flow?.cars.find(c=>c.id===id)
  if(!car)return false

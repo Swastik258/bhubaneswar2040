@@ -56,43 +56,80 @@ For each viewport at device pixel ratio 1, both panels stayed open. The camera s
 
 These are short, sequential observations from a single browser session with caching enabled. They do not establish sustained frame rates, total browser RAM, GPU memory or performance with buildings. Other browsers, Linux and WSL were not measured.
 
-## Phase 2.4 — Scalable 3D Tiles foundation
+## Phase 2.4 — Streamed Patia and visual quality
 
-An offline, standard-library Python pipeline now validates the bundled Patia
-OpenStreetMap GeoJSON, removes duplicate building IDs and rejects invalid
-footprints. It generated 13 hierarchical B3DM tiles containing 623 stable
-building features, with a 500 metre-class geographical subdivision and
-`tileset.json` metadata. The generated data retains feature IDs, mapped or
-estimated heights, building kinds, names and height-source attribution.
+The offline pipeline generates 13 hierarchical B3DM tiles containing all 623
+stable OSM building features. The streamed renderer is active by default once
+the first tile arrives; it hides the static Patia primitive so the two never
+overlap. A failed tileset restores the static renderer. Camera movement
+requests and unloads tiles; the observed architectural view loaded 7–8 tiles
+and 496–498 of 623 features. The source dataset and geographic transforms are
+unchanged.
 
-Cesium has a streaming tileset module for bounded cache budgets, progressive
-loading, cancellation of obsolete requests, dynamic screen-space error and
-request culling. The original single-primitive Patia renderer remains the
-verified runtime fallback. The tileset handoff is intentionally conservative:
-it is loaded and validated without replacing the fallback until browser-side
-batch and stable-feature verification passes.
+The original grey streamed blocks came from the export omitting facade
+textures, UVs and per-building material variation; the static renderer's
+facade shader had masked this gap. B3DM GLBs now embed a mipmapped facade
+atlas, ground-floor entrances, per-building wall colors, separate roof
+materials, wall normals and UVs. Stable OSM IDs, feature metadata, footprints
+and heights are preserved. Streamed picking, selection highlighting and
+deselection coexist with measurements, opacity, visibility and the static
+fallback. Streamed tiles initially used Cesium's default shadow receive mode,
+which self-shadowed flat roofs into a distracting pattern. The tileset now
+casts but does not receive shadows; the static fallback already used
+cast-only. Native resolution is explicitly available at 1.0, Performance at
+0.65, Medium/Balanced at 0.90 and Automatic at 0.90 with a 0.85 floor.
+Automatic reduces shadows, distant trees, vehicle range/update work and tile
+detail before lowering resolution. The viewer requests 2x MSAA and leaves
+FXAA off. No supersampling is used.
 
-The live traffic implementation uses a 30 Hz fixed simulation, 10 Hz visual
-publish cadence, 10-12 Hz batch updates, a distance-capped render volume,
-shared livery/material work and camera-follow controls. Density starts at 20,
-50 or 100 moving vehicles. Rush Hour 150 remains available only as a bounded
-stress case.
+Production Chromium checks ran on Windows Chrome 159 with ANGLE/D3D11 and
+Intel Iris Xe. Device pixel ratio was 1. Canvas CSS size was 1420×923; the
+Native drawing buffer matched it, while Performance used 923×599 (0.65).
+WebGL reported `MAX_SAMPLES=8`; the viewer requests 2. Cache settings are
+Cesium resource budgets, not measured GPU memory. The benchmark collected 80
+coarse app-overlay samples per case while rotating the camera; its p50/p95
+values are percentiles of those diagnostic intervals, not raw per-frame
+timings. 1% lows were unavailable.
 
-Browser verification on this checkpoint:
+| Viewport | Traffic | Average diagnostic FPS | Interval p50 / p95 | JS heap | Loaded tiles / features |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1366×768 | 0 | 36.9 | 25.1 / 115.8 ms | 45.4 MiB | 8 / 498 |
+| 1366×768 | 20 | 52.6 | 17.1 / 35.7 ms | 48.0 MiB | 8 / 498 |
+| 1366×768 | 50 | 50.9 | 18.8 / 26.5 ms | 48.2 MiB | 8 / 498 |
+| 1366×768 | 100 | 45.9 | 20.8 / 31.4 ms | 48.4 MiB | 8 / 498 |
+| 1920×1080 | 0 | 33.0 | 29.5 / 78.1 ms | 43.1 MiB | 7 / 496 |
+| 1920×1080 | 20 | 36.1 | 26.4 / 35.7 ms | 44.6 MiB | 7 / 496 |
+| 1920×1080 | 50 | 12.9 | 83.7 / 130.8 ms | 44.9 MiB | 7 / 496 |
+| 1920×1080 | 100 | 13.7 | 76.9 / 133.2 ms | 45.5 MiB | 7 / 496 |
 
-- TypeScript, ESLint and 35 Vitest tests passed.
-- Production build passed and copied 13 generated tiles and `tileset.json`
-  into `dist/tiles/patia/`.
-- Traffic, workspace, provider, and reopening Playwright checks passed.
-- The visual Playwright test found the existing selection/presentation
-  regression; streamed feature rendering could not be marked verified, so the
-  static renderer remains primary.
+These are a single sequential run with no per-frame instrumentation and
+substantial variability at 1920×1080; the 50/100-vehicle results miss the
+30-FPS target and need a repeat under controlled thermal/load conditions.
+Observed maximum individual tile request time was 27.1 ms. The displayed
+traffic simulation update stayed below 1 ms/tick. This run did not measure
+GPU memory or 1% lows, and it was not a 10-minute soak. A prior eight-reopen
+production check found one active canvas and listener counts settled after
+close; heap rose from 50.3 to 53.6 MiB, so slow retained growth is not ruled
+out. No GPU-memory claims are made.
 
-The workload must not be reported as a measured FPS target. Sustained Iris Xe
-benchmarks, frame stalls, heap growth and GPU memory for 20/50/100 vehicles
-remain unmeasured in this checkpoint. Full-Bhubaneswar expansion requires
-licensed regional data, adjacent-region ingestion and a successful runtime
-B3DM/picking comparison before the static renderer is removed.
+Screenshots: [streamed city](screenshots/phase-2-4/streamed-city.png),
+[street-level view](screenshots/phase-2-4/streamed-street-level.png),
+[streamed selection](screenshots/phase-2-4/streamed-building-selection.png),
+[performance diagnostics](screenshots/phase-2-4/performance-diagnostics.png),
+[static fallback](screenshots/phase-2-4/static-fallback.png),
+[Native resolution](screenshots/phase-2-4/after-native-mode.png) and
+[Performance mode](screenshots/phase-2-4/before-performance-mode.png).
+
+TypeScript, ESLint, all 35 Vitest tests and production build passed after the
+quality changes. All 12 Playwright tests passed with hardware-accelerated
+Chromium. The first run used SwiftShader and reached about 2 FPS in the
+close-up vehicle view, causing UI timeouts; on Windows the test configuration
+now requests GPU-backed D3D11, with SwiftShader retained on other platforms.
+Assertions were not changed. The 10-cycle reopen test confirmed a lost WebGL
+context and removed canvas after each close. Post-GC heap rose from 52.3 MiB
+to 57.6 MiB over ten cycles, so gradual heap retention remains visible and is
+not declared resolved. A production 10-minute navigation/traffic soak is in
+progress. Do not expand geographic coverage or replace the static fallback.
 
 ## Remaining limitations and Phase 2 readiness
 

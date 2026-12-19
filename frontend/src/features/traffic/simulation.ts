@@ -92,9 +92,11 @@ export class TrafficFlow{
  return false
  }
  advance(seconds:number){
- if(this.paused)return
+ if(this.paused)return 0
  this.fraction+=seconds*this.options.speed
- while(this.fraction+1e-9>=dt){this.tick();this.fraction-=dt}
+ let steps=0
+ while(this.fraction+1e-9>=dt){this.tick();this.fraction-=dt;steps++}
+ return steps
  }
  private tick(){
  this.time+=dt

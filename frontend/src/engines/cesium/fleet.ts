@@ -89,7 +89,7 @@ export function world(car:Car,result=new Cartesian3()){
  const [lon,lat]=degrees(car.point)
  return Cartesian3.fromDegrees(lon,lat,.045,undefined,result)
 }
-export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library){
+export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library,shadows:boolean){
  const {scene,camera}=viewer
  const scratch=new Cartesian3(),sphere=new BoundingSphere(anchor,7)
  const slots=flow.cars.map((car,i)=>{
@@ -101,11 +101,14 @@ export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library){
  const paint=palette[(i*7+Math.floor(i/3))%palette.length]
  return new GeometryInstance({geometry,id:car.id,attributes:{pose:instance([0,0,0,0]),animation:instance([0,0,0,-1]),livery:instance([paint.red,paint.green,paint.blue,1])}})
  })
- const primitive:Primitive=scene.primitives.add(new Primitive({geometryInstances:slots,asynchronous:false,compressVertices:false,shadows:ShadowMode.CAST_ONLY,appearance:new Appearance({translucent:false,closed:false,vertexShaderSource,fragmentShaderSource,renderState:{depthTest:{enabled:true}}})}))
- let last=0
+ const primitive:Primitive=scene.primitives.add(new Primitive({geometryInstances:slots,asynchronous:false,compressVertices:false,shadows:shadows?ShadowMode.CAST_ONLY:ShadowMode.DISABLED,appearance:new Appearance({translucent:false,closed:false,vertexShaderSource,fragmentShaderSource,renderState:{depthTest:{enabled:true}}})}))
+ let last=0,lastDraw=0,detailScale=1
  const records=flow.cars.map(()=>({pose:new Float32Array(4),animation:new Float32Array(4),visible:false}))
  function render(night:boolean,selected?:Car,force=false){
  if(!primitive.ready){scene.requestRender();return}
+ const now=performance.now()
+ if(!force&&detailScale<1&&now-lastDraw<16.7/detailScale)return
+ lastDraw=now
  const frustum=camera.frustum.computeCullingVolume(camera.positionWC,camera.directionWC,camera.upWC)
  const farUpdate=force||Math.abs(flow.time-last)>.12
  if(farUpdate)last=flow.time
@@ -113,7 +116,7 @@ export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library){
  const c=flow.cars[i],slot=records[i]
  world(c,sphere.center)
  const range=Cartesian3.distance(sphere.center,camera.positionWC)
- const visible=!flow.options.hidden.includes(c.kind)&&range<4500&&frustum.computeVisibility(sphere)!==Intersect.OUTSIDE
+ const visible=!flow.options.hidden.includes(c.kind)&&range<4500*detailScale&&frustum.computeVisibility(sphere)!==Intersect.OUTSIDE
  if(!visible&&!slot.visible)continue
  if(visible&&slot.visible&&range>480&&!farUpdate)continue
  slot.visible=visible
@@ -124,5 +127,10 @@ export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library){
  a.pose=slot.pose;a.animation=slot.animation
  }
  }
- return {primitive,render,destroy(){scene.primitives.remove(primitive)}}
+ return {
+ primitive,render,
+ adjust(scale:number){detailScale=Math.max(.5,Math.min(1,scale))},
+ setShadows(value:boolean){primitive.shadows=value?ShadowMode.CAST_ONLY:ShadowMode.DISABLED},
+ destroy(){scene.primitives.remove(primitive)}
+ }
 }

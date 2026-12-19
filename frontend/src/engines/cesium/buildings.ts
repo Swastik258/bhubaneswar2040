@@ -17,9 +17,9 @@ import {
 } from 'cesium'
 import { loadBuildings, type Building, type LoadState } from '@/features/buildings/patia'
 import { design, quality, renderedHeight, type Preset } from '@/features/buildings/design'
-import { degrees, framing, loadStreets, project, type Street } from '@/features/buildings/streets'
+import { degrees, framing, loadStreets, type Street } from '@/features/buildings/streets'
 import { appearance, decorate, facadeMaterial } from './facade'
-import { times, visualDefaults, type Settings, type Visual, type Project, type Point } from '@/types/model'
+import { times, visualDefaults, type Settings, type Visual, type Project } from '@/types/model'
 
 const palette = ['#d4c5b2', '#c8c9c6', '#e0cfb3', '#efe8dc', '#9fb4c2', '#bc9982'].map((c) =>
   Color.fromCssColorString(c),
@@ -40,10 +40,13 @@ export function buildingLayer(
   const { scene, camera } = viewer
   const index = new Map<string, { building: Building; keys: string[]; sphere: BoundingSphere }>()
   let primitive: Primitive | undefined, bounds: BoundingSphere | undefined
+  let source: Building[] | undefined
   let loading = false,
     disposed = false,
     explorePending = false,
-    tilePrimary = false
+    tilePrimary = false,
+    streamingRequested = false,
+    fallbackRequested = false
   let visible = false,
     opacity = 1,
     selected: Building | null = null
@@ -177,17 +180,31 @@ export function buildingLayer(
       offset: new HeadingPitchRange(view === 'Top-Down View' ? 0 : heading, pitch, range),
     })
   }
-  function build(list: Building[]) {
-    const instances: GeometryInstance[] = []
-    const ring = (points: number[][]) => Cartesian3.fromDegreesArray(points.flatMap(([x, y]) => [x, y]))
+  function indexBuildings(list: Building[]) {
+    source = list
     for (const building of list) {
       const keys: string[] = [],
         vertices: Cartesian3[] = []
+      building.parts.forEach(([outer], i) => {
+        vertices.push(...Cartesian3.fromDegreesArray(outer.flatMap(([x, y]) => [x, y])))
+        keys.push(building.id + '#' + i)
+      })
+      index.set(building.id, { building, keys, sphere: BoundingSphere.fromPoints(vertices) })
+    }
+    bounds = BoundingSphere.fromBoundingSpheres([...index.values()].map((item) => item.sphere))
+    if (!center) {
+      anchor = framing(list, roads)
+      center = new BoundingSphere(Cartesian3.fromDegrees(...degrees(anchor.target)), 15)
+    }
+  }
+  function build(force = false) {
+    if (!source || primitive || disposed || (!force && streamingRequested && !fallbackRequested)) return
+    const instances: GeometryInstance[] = []
+    const ring = (points: number[][]) => Cartesian3.fromDegreesArray(points.flatMap(([x, y]) => [x, y]))
+    for (const building of source) {
       building.parts.forEach(([outer, ...holes], i) => {
         const positions = ring(outer)
-        vertices.push(...positions)
         const id = building.id + '#' + i
-        keys.push(id)
         const height = renderedHeight(building, visual.variation)
         const polygon = new PolygonGeometry({
           polygonHierarchy: new PolygonHierarchy(
@@ -206,12 +223,6 @@ export function buildingLayer(
           }),
         )
       })
-      index.set(building.id, { building, keys, sphere: BoundingSphere.fromPoints(vertices) })
-    }
-    bounds = BoundingSphere.fromBoundingSpheres([...index.values()].map((item) => item.sphere))
-    if (!center) {
-      anchor = framing(list, roads)
-      center = new BoundingSphere(Cartesian3.fromDegrees(...degrees(anchor.target)), 15)
     }
     primitive = scene.primitives.add(
       new Primitive({
@@ -228,16 +239,24 @@ export function buildingLayer(
     explorePending = false
   }
   async function load() {
-    if (loading || primitive || disposed) return
+    if (loading || source || disposed) return
     loading = true
     status('loading')
     try {
       const [list, lines] = await Promise.all([loadBuildings(), loadStreets().catch(() => [])])
       roads = lines
-      if (!disposed) build(list)
+      if (!disposed) {
+        indexBuildings(list)
+        if (streamingRequested && !fallbackRequested) {
+          status(index.size)
+          if (explorePending) focus(undefined, preset)
+          explorePending = false
+        } else build(fallbackRequested)
+      }
     } catch (error) {
       if (!disposed) console.warn('Patia layer unavailable', error)
       index.clear()
+      source = undefined
       if (!disposed) status('error')
     } finally {
       loading = false
@@ -256,11 +275,12 @@ export function buildingLayer(
     visible = layer.visible
     const previous = selected
     selected = next
-    if (primitive && rebuild) {
+    if (primitive && rebuild && !streamingRequested) {
       const list = Array.from(index.values(), (i) => i.building)
       scene.primitives.remove(primitive)
       primitive = undefined
-      build(list)
+      source = list
+      build()
     } else if (primitive && (changed || switched)) {
       if (switched || wasOpaque !== (opacity === 1)) primitive.appearance = look()
       for (const { building } of index.values()) paint(building)
@@ -268,6 +288,7 @@ export function buildingLayer(
       paint(previous)
       paint(selected)
     }
+    if (visible && source && !primitive && (!streamingRequested || fallbackRequested)) build(fallbackRequested)
     light()
     sync()
   }
@@ -279,30 +300,31 @@ export function buildingLayer(
     sync,
     load,
     focus,
+    setStreamingRequested(value: boolean, layerVisible: boolean) {
+      const changed = streamingRequested !== value
+      streamingRequested = value
+      if (changed && value) fallbackRequested = false
+      if (!value) fallbackRequested = false
+      if (layerVisible && !value && source && !primitive) build()
+    },
     setTilePrimary(value: boolean) {
       tilePrimary = value
       sync()
     },
+    fallback() {
+      fallbackRequested = true
+      if (visible && source && !primitive) build(true)
+    },
     tile(id: unknown) {
       return typeof id === 'string' ? index.get(id)?.building : undefined
     },
-    nearest(point: Point) {
-      let best: Building | undefined
-      let distance = 150
-      for (const { building } of index.values()) {
-        const [lon, lat] = project([building.lon, building.lat])
-        const [x, y] = project([point.lon, point.lat])
-        const range = Math.hypot(lon - x, lat - y)
-        if (range < distance) {
-          distance = range
-          best = building
-        }
-      }
-      return best
-    },
-    explore(view: Preset = 'Architectural View') {
+    explore(view: Preset = 'Architectural View', useStreaming = true) {
       preset = view
-      if (primitive) focus(undefined, preset)
+      if (scene.mode === SceneMode.SCENE3D) {
+        streamingRequested = useStreaming
+        if (useStreaming) fallbackRequested = false
+      }
+      if (source) focus(undefined, preset)
       else {
         explorePending = true
         void load()
@@ -318,6 +340,7 @@ export function buildingLayer(
       atlas?.destroy()
       if (primitive) scene.primitives.remove(primitive)
       index.clear()
+      source = undefined
     },
   }
 }

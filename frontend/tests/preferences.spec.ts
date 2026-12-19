@@ -32,3 +32,25 @@ const event=page.waitForEvent('download')
 await page.getByRole('button',{name:'Screenshot'}).click()
 expect((await event).suggestedFilename()).toBe('bhubaneswar.png')
 })
+
+test('native and performance presets apply explicit resolution scales',async({page})=>{
+await page.goto('/settings')
+await page.getByLabel('Graphics quality').selectOption('Native')
+await page.getByLabel('Developer performance overlay').check()
+await page.goto('/workspace/demo')
+await page.getByRole('button',{name:'Explore Patia in 3D',exact:true}).click()
+const map=page.locator('.map')
+await expect(map).toHaveAttribute('data-renderer','streamed',{timeout:60000})
+await expect(page.locator('.perf')).toContainText('Scale 1.00',{timeout:30000})
+const nativeRatio=await page.locator('.canvasHost canvas').evaluate(canvas=>{
+const element=canvas as HTMLCanvasElement
+return element.width/element.getBoundingClientRect().width/window.devicePixelRatio
+})
+expect(nativeRatio).toBeCloseTo(1,1)
+await page.goto('/settings')
+await page.getByLabel('Graphics quality').selectOption('Performance')
+await page.goto('/workspace/demo')
+await page.getByRole('button',{name:'Explore Patia in 3D',exact:true}).click()
+await expect(map).toHaveAttribute('data-renderer','streamed',{timeout:60000})
+await expect(page.locator('.perf')).toContainText('Scale 0.65',{timeout:30000})
+})

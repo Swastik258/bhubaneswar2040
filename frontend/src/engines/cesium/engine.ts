@@ -24,6 +24,7 @@ view:(value:View,save:boolean)=>void
 choose:(p:Place)=>void
 cursor:(value:Point)=>void
 tiles:(value:TileState)=>void
+renderer:(mode:'static'|'streamed',tiles:number,features:number,triangles:number)=>void
 stats:(info:string)=>void
 failure:()=>void
 }
@@ -52,7 +53,7 @@ function releaseEllipsoidBuffers(canvas: HTMLCanvasElement) {
 
 export function createMap(container:HTMLDivElement,initial:View,prefs:Settings,cb:Callbacks){
 const viewer=new Viewer(container,{
-animation:false,timeline:false,infoBox:false,selectionIndicator:false,homeButton:false,fullscreenButton:false,sceneModePicker:false,navigationHelpButton:false,geocoder:false,baseLayerPicker:false,baseLayer:false,skyBox:false,shadows:false,terrainProvider:new EllipsoidTerrainProvider(),sceneMode:initial.mode==='2D'?SceneMode.SCENE2D:SceneMode.SCENE3D,mapMode2D:MapMode2D.ROTATE,requestRenderMode:true,maximumRenderTimeChange:Infinity,msaaSamples:1,showRenderLoopErrors:false
+animation:false,timeline:false,infoBox:false,selectionIndicator:false,homeButton:false,fullscreenButton:false,sceneModePicker:false,navigationHelpButton:false,geocoder:false,baseLayerPicker:false,baseLayer:false,skyBox:false,shadows:false,terrainProvider:new EllipsoidTerrainProvider(),sceneMode:initial.mode==='2D'?SceneMode.SCENE2D:SceneMode.SCENE3D,mapMode2D:MapMode2D.ROTATE,requestRenderMode:true,maximumRenderTimeChange:Infinity,msaaSamples:2,showRenderLoopErrors:false
 })
 const {scene,camera,imageryLayers}=viewer
 const controller=scene.screenSpaceCameraController
@@ -68,14 +69,15 @@ scene.globe.preloadSiblings=false
 scene.postProcessStages.fxaa.enabled=false
 scene.backgroundColor=Color.fromCssColorString('#0b1018')
 viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
-const scales={Low:.65,Medium:.8,High:1,Automatic:.8}
+const scales={Performance:.65,Low:.65,Medium:.9,High:1,Native:1,Automatic:.9}
 let automaticScale=scales.Automatic
-let automaticCooldown=0
-let automaticSamples=0
-let automaticSlowSamples=0
+let automaticDetailScale=1
+let automaticCooldown=Number.NEGATIVE_INFINITY
+let automaticSlowFrames=0
+let automaticFastFrames=0
 function resize(){
 const scale=prefs.quality==='Automatic'?automaticScale:scales[prefs.quality]
-viewer.resolutionScale=Math.min(devicePixelRatio,scale)
+viewer.resolutionScale=scale
 viewer.resize();scene.requestRender()
 }
 const observer=new ResizeObserver(resize)
@@ -95,13 +97,28 @@ const buildings=buildingLayer(viewer,status=>{cb.status(status);if(typeof status
 viewer.clock.shouldAnimate=false
 scene.shadowMap.softShadows=true
 scene.shadowMap.darkness=.61
-scene.shadowMap.size=prefs.quality==='High'?2048:1024
+scene.shadowMap.size=prefs.quality==='High'||prefs.quality==='Native'?2048:1024
 scene.shadowMap.maximumDistance=1800
 const urban=urbanLayer(viewer,prefs.quality)
-const traffic=trafficLayer(viewer,cb.live,cb.vehicle)
-const streaming=tileStream(viewer,prefs.quality,(state,_,features)=>{
-  if(state==='ready'){streaming.hide();buildings.setTilePrimary(false);if(features)cb.status(features)}
-  if(state==='error'||state==='loading')buildings.setTilePrimary(false)
+const traffic=trafficLayer(viewer,cb.live,cb.vehicle,prefs.quality)
+const streaming=tileStream(viewer,prefs.quality,(state,tiles=0,features=0,triangles=0,error)=>{
+  if(state==='active'){
+    const streamed=features>0
+    buildings.setTilePrimary(streamed)
+    cb.renderer(streamed?'streamed':'static',tiles,features,triangles)
+  }else if(state==='inactive'||state==='loading'){
+    buildings.setTilePrimary(false)
+    cb.renderer('static',tiles,features,triangles)
+  }else if(state==='ready'||state==='progress'){
+    const streamed=features>0
+    buildings.setTilePrimary(streamed)
+    cb.renderer(streamed?'streamed':'static',tiles,features,triangles)
+  }else if(state==='error'){
+    buildings.setTilePrimary(false)
+    buildings.fallback()
+    cb.renderer('static',0,0,0)
+    console.warn('Using static Patia buildings after tile failure',error)
+  }
 })
 function environment(v:Project['visual']){
  const {city,lighting}=v
@@ -123,8 +140,11 @@ function draw(next:SceneData){
 if(data?.visual!==next.visual)environment(next.visual)
 if(data?.traffic!==next.traffic||data?.visual!==next.visual)traffic.update(next.traffic,next.visual)
 data=next
+buildings.setStreamingRequested(data.layers.buildings.visible&&data.visual.city&&scene.mode===SceneMode.SCENE3D,data.layers.buildings.visible)
 buildings.update(data.layers.buildings,data.building,data.visual)
 streaming.update(data.layers.buildings.visible&&data.visual.city)
+streaming.select(data.building?.id)
+streaming.setOpacity(data.layers.buildings.opacity)
 const {layers,bookmarks,selection,points,tool}=data
 base.show=layers.base.visible||data.visual.city;base.alpha=data.visual.city?.78:layers.base.opacity
 grid.show=layers.grid.visible;grid.alpha=layers.grid.opacity
@@ -181,23 +201,21 @@ const p=ground(endPosition);if(p)cb.cursor(p)
 events.setInputAction(({position:xy}:{position:Cartesian2})=>{
 const p=ground(xy)
 if(!p)return
-const place=!data?.measuring&&scene.pick(xy)?.id
+const picked=!data?.measuring?scene.pick(xy):undefined
+const place=picked?.id
 if(!data?.measuring&&traffic.pick(place))return
 traffic.clear()
-const picked=!data?.measuring?scene.pick(xy):undefined
-if(picked&&typeof (picked as {getProperty?:unknown}).getProperty==='function'){
-const id=(picked as {getProperty:(name:string)=>unknown}).getProperty('id')
-const tiled=buildings.tile(id)
+const feature=streaming.pick(picked)
+if(feature){
+streaming.select(feature.id)
+const tiled=buildings.tile(feature.id)
 if(tiled)return cb.building(tiled)
-const nearby=buildings.nearest(p)
-if(nearby)return cb.building(nearby)
+cb.choose({...p,name:'Map point'})
+return
 }
+streaming.select(undefined)
 const building=buildings.pick(place)
 if(building)return cb.building(building)
-if(!data?.measuring){
-const nearby=buildings.nearest(p)
-if(nearby)return cb.building(nearby)
-}
 cb.choose(place?.name?place:{...p,name:'Map point'})
 },ScreenSpaceEventType.LEFT_CLICK)
 events.setInputAction(({position:xy}:{position:Cartesian2})=>{
@@ -214,22 +232,25 @@ const failed=scene.renderError.addEventListener((_,error)=>{console.error(error)
 let last=0,frames=0,start=0
 const stats=scene.postRender.addEventListener(()=>{
 const time=performance.now()
-if(time-last>400){start=time;frames=0}
-last=time;frames++
-if(time-start>=500){
-const ms=(time-start)/(frames-1)
+if(!last){last=time;start=time}
+const frameMs=time-last
+last=time
 if(prefs.quality==='Automatic'){
-automaticSamples++
-if(ms>28)automaticSlowSamples++
-if(automaticSamples>=6){
-const slow=automaticSlowSamples/automaticSamples>.45
-const now=performance.now()
-if(slow&&automaticScale>.65&&now-automaticCooldown>15000){automaticScale=.65;automaticCooldown=now;resize();streaming.adjust()}
-else if(!slow&&ms<18&&automaticScale<.8&&now-automaticCooldown>30000){automaticScale=.8;automaticCooldown=now;resize();streaming.adjust()}
-automaticSamples=0;automaticSlowSamples=0
+automaticSlowFrames=frameMs>28?automaticSlowFrames+1:0
+automaticFastFrames=frameMs>0&&frameMs<18?automaticFastFrames+1:0
+const now=time
+if(automaticSlowFrames>=6&&automaticScale>.85&&now-automaticCooldown>15000){
+automaticScale=.85;automaticDetailScale=.75;automaticCooldown=now;automaticSlowFrames=0;automaticFastFrames=0
+urban.adjust(automaticDetailScale);traffic.adjust(automaticDetailScale);streaming.adjust(.9);resize()
+}else if(automaticFastFrames>=120&&automaticScale<.9&&now-automaticCooldown>30000){
+automaticScale=.9;automaticDetailScale=1;automaticCooldown=now;automaticSlowFrames=0;automaticFastFrames=0
+urban.adjust(automaticDetailScale);traffic.adjust(automaticDetailScale);streaming.adjust(1);resize()
 }
 }
-if(prefs.perf)cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBufferWidth+'×'+scene.drawingBufferHeight+' · '+viewer.entities.values.length+' entities · '+dots.length+' points'+(prefs.quality==='Automatic'?' · Auto '+automaticScale:''))
+frames++
+if(time-start>=500&&frames>1){
+const ms=(time-start)/(frames-1)
+if(prefs.perf)cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBufferWidth+'×'+scene.drawingBufferHeight+' · Scale '+viewer.resolutionScale.toFixed(2)+(prefs.quality==='Automatic'?' · Auto '+automaticScale:'')+' · '+viewer.entities.values.length+' entities · '+dots.length+' points · '+streaming.status()+' · sim '+traffic.updateDuration().toFixed(2)+' ms/tick')
 frames=1;start=time
 }
 })

@@ -12,12 +12,15 @@ import json
 import math
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "src" / "data"
 OUT = ROOT / "public" / "tiles" / "patia"
-EARTH_RADIUS = 6378137.0
+WGS84_SEMI_MAJOR_AXIS = 6378137.0
+WGS84_FLATTENING = 1 / 298.257223563
+WGS84_ECCENTRICITY_SQUARED = WGS84_FLATTENING * (2 - WGS84_FLATTENING)
 GRID_DEGREES = 0.0045
 
 
@@ -94,9 +97,11 @@ def parse_buildings() -> list[dict]:
             "id": feature_id,
             "name": str(properties.get("name", "Unnamed building")).strip() or "Unnamed building",
             "kind": str(properties.get("building", "unclassified")),
+            "roof": str(properties.get("roof:material", "")),
             "parts": parts,
             "lon": sum(lons) / len(lons),
             "lat": sum(lats) / len(lats),
+            "bounds": [min(lons), min(lats), max(lons), max(lats)],
             "height": metres,
             "floors": floors,
             "heightSource": source_name,
@@ -106,11 +111,13 @@ def parse_buildings() -> list[dict]:
 
 def ecef(lon: float, lat: float, height: float = 0.0) -> tuple[float, float, float]:
     lon, lat = math.radians(lon), math.radians(lat)
+    sin_lat = math.sin(lat)
     coslat = math.cos(lat)
+    prime_vertical = WGS84_SEMI_MAJOR_AXIS / math.sqrt(1 - WGS84_ECCENTRICITY_SQUARED * sin_lat**2)
     return (
-        (EARTH_RADIUS + height) * coslat * math.cos(lon),
-        (EARTH_RADIUS + height) * coslat * math.sin(lon),
-        (EARTH_RADIUS + height) * math.sin(lat),
+        (prime_vertical + height) * coslat * math.cos(lon),
+        (prime_vertical + height) * coslat * math.sin(lon),
+        (prime_vertical * (1 - WGS84_ECCENTRICITY_SQUARED) + height) * sin_lat,
     )
 
 
@@ -128,8 +135,8 @@ def local_xyz(lon: float, lat: float, lon0: float, lat0: float, height: float) -
     delta = (p[0] - origin[0], p[1] - origin[1], p[2] - origin[2])
     return (
         sum(delta[i] * axes[0][i] for i in range(3)),
-        sum(delta[i] * axes[1][i] for i in range(3)),
         sum(delta[i] * axes[2][i] for i in range(3)),
+        -sum(delta[i] * axes[1][i] for i in range(3)),
     )
 
 
@@ -141,11 +148,100 @@ def pad_json(data: bytes) -> bytes:
     return data + b" " * ((-len(data)) % 4)
 
 
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def facade_png() -> bytes:
+    width, height = 64, 128
+    pixels = bytearray(width * height * 4)
+    for y in range(height):
+        for x in range(width):
+            grain = ((x * 17 + y * 31 + x * y * 3) % 7) - 3
+            pixels[(y * width + x) * 4:(y * width + x) * 4 + 4] = bytes(
+                (max(0, min(255, 218 + grain)), max(0, min(255, 211 + grain)), max(0, min(255, 198 + grain)), 255)
+            )
+
+    def rect(x0: int, y0: int, x1: int, y1: int, color: tuple[int, int, int]) -> None:
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                offset = (y * width + x) * 4
+                pixels[offset:offset + 3] = bytes(color)
+
+    for y0 in (0, 64):
+        rect(0, y0, width, y0 + 2, (160, 153, 142))
+        rect(0, y0 + 61, width, y0 + 64, (164, 157, 145))
+        rect(0, y0, 2, y0 + 64, (180, 172, 158))
+        rect(62, y0, 64, y0 + 64, (180, 172, 158))
+
+    # Upper floors: recessed blue glazing, visible frames, lintels and sills.
+    rect(11, 10, 53, 54, (105, 91, 77))
+    rect(14, 12, 50, 50, (235, 226, 208))
+    rect(17, 15, 47, 46, (62, 101, 121))
+    rect(19, 17, 22, 44, (152, 187, 196))
+    rect(31, 15, 33, 46, (218, 210, 192))
+    rect(42, 17, 45, 44, (135, 170, 182))
+    rect(12, 51, 52, 55, (249, 242, 222))
+    rect(9, 7, 55, 11, (193, 176, 150))
+
+    # Ground floor: a framed entrance with glazed side panels and a transom.
+    rect(3, 73, 61, 126, (202, 189, 166))
+    rect(7, 78, 23, 116, (64, 102, 119))
+    rect(9, 80, 12, 113, (151, 185, 193))
+    rect(41, 78, 57, 116, (64, 102, 119))
+    rect(44, 80, 47, 113, (151, 185, 193))
+    rect(24, 75, 40, 127, (119, 89, 63))
+    rect(27, 79, 37, 127, (64, 77, 80))
+    rect(29, 82, 31, 124, (179, 150, 112))
+    rect(24, 72, 40, 77, (239, 226, 200))
+    rect(4, 117, 60, 121, (235, 222, 195))
+
+    raw = b"".join(b"\0" + pixels[y * width * 4:(y + 1) * width * 4] for y in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", zlib.compress(raw, 9)) + png_chunk(b"IEND", b"")
+
+
+WALL_COLORS = [
+    ("#e4b692", "#ebe4d3", "#c7d7cc", "#b1cbda", "#f1d39c", "#cb907d", "#dfcfb4", "#e8dbcd"),
+    ("#e6d8c1", "#e9e2ce", "#d6c6b2"),
+    ("#849ba7", "#99acb6"),
+    ("#cec6ba", "#ddd6ca"),
+    ("#e1e6e6", "#dce0df"),
+    ("#d8b891", "#c68e75", "#e2c9a4"),
+    ("#98a3aa", "#adb2b6"),
+]
+KIND_ROWS = {
+    "house": 1, "residential": 1, "detached": 1, "commercial": 2, "office": 2,
+    "retail": 2, "apartments": 3, "hospital": 4, "school": 5, "university": 5,
+    "college": 5, "industrial": 6, "warehouse": 6,
+}
+
+
+def building_color(building: dict) -> tuple[float, float, float]:
+    seed = 0
+    for char in building["id"]:
+        seed = (seed * 31 + ord(char)) & 0xFFFFFFFF
+    seed = (seed * 2654435761) & 0xFFFFFFFF
+    row = KIND_ROWS.get(building["kind"], 0)
+    color = WALL_COLORS[row][seed % len(WALL_COLORS[row])].lstrip("#")
+    return tuple(int(color[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
 def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
-    positions: list[float] = []
-    normals: list[float] = []
-    batch_ids: list[int] = []
+    wall_positions: list[float] = []
+    wall_normals: list[float] = []
+    wall_uvs: list[float] = []
+    wall_colors: list[float] = []
+    wall_batch_ids: list[int] = []
+    roof_positions: list[float] = []
+    roof_normals: list[float] = []
+    roof_uvs: list[float] = []
+    roof_colors: list[float] = []
+    roof_batch_ids: list[int] = []
     for batch_id, building in enumerate(buildings):
+        color = building_color(building)
+        roof_base = (0.53, 0.54, 0.53) if building.get("roof", "").lower() in ("metal", "tin", "steel", "corrugated_metal", "zinc") else (0.77, 0.73, 0.67)
+        roof_color = tuple(min(1.0, base + tint * 0.22) for base, tint in zip(roof_base, color))
         for part in building["parts"]:
             outer = part[0]
             if len(outer) < 4:
@@ -155,55 +251,123 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
                 continue
             base = [local_xyz(lon, lat, lon0, lat0, 0.0) for lon, lat in ring]
             top = [local_xyz(lon, lat, lon0, lat0, building["height"]) for lon, lat in ring]
-            # Top fan. The regular Patia polygons are simple enough for a fan,
-            # and invalid rings are rejected by parse_buildings().
-            for i in range(1, len(top) - 1):
-                for point in (top[0], top[i], top[i + 1]):
-                    positions.extend(point)
-                    normals.extend((0.0, 0.0, 1.0))
-                    batch_ids.append(batch_id)
+            signed_area = sum(
+                ring[i][0] * ring[(i + 1) % len(ring)][1]
+                - ring[(i + 1) % len(ring)][0] * ring[i][1]
+                for i in range(len(ring))
+            )
+            floor_count = max(1, round(building["height"] / 3.1))
+            edge_lengths: list[float] = []
+            for i in range(len(ring)):
+                a, b = base[i], base[(i + 1) % len(ring)]
+                edge_lengths.append(math.hypot(b[0] - a[0], b[2] - a[2]))
             for i in range(len(ring)):
                 j = (i + 1) % len(ring)
                 a, b = base[i], base[j]
-                c, d = top[j], top[i]
-                for point in (a, b, c, a, c, d):
-                    positions.extend(point)
-                    ex = b[0] - a[0]
-                    ey = b[1] - a[1]
-                    length = math.hypot(ex, ey) or 1.0
-                    normal = (-ey / length, ex / length, 0.0)
-                    normals.extend(normal)
-                    batch_ids.append(batch_id)
-    position_bytes = struct.pack("<" + "f" * len(positions), *positions)
-    normal_bytes = struct.pack("<" + "f" * len(normals), *normals)
-    batch_bytes = struct.pack("<" + "H" * len(batch_ids), *batch_ids)
-    bin_bytes = pad4(position_bytes) + pad4(normal_bytes) + pad4(batch_bytes)
+                dx, dz = b[0] - a[0], b[2] - a[2]
+                edge_length = edge_lengths[i] or 1.0
+                direction = 1.0 if signed_area > 0 else -1.0
+                normal = (-dz / edge_length * direction, 0.0, dx / edge_length * direction)
+                u0 = sum(edge_lengths[:i]) / 3.25
+                u1 = (sum(edge_lengths[:i]) + edge_length) / 3.25
+                for floor in range(floor_count):
+                    low = floor / floor_count
+                    high = (floor + 1) / floor_count
+                    corners = (
+                        tuple(base[i][k] + (top[i][k] - base[i][k]) * low for k in range(3)),
+                        tuple(base[j][k] + (top[j][k] - base[j][k]) * low for k in range(3)),
+                        tuple(base[j][k] + (top[j][k] - base[j][k]) * high for k in range(3)),
+                        tuple(base[i][k] + (top[i][k] - base[i][k]) * high for k in range(3)),
+                    )
+                    v0, v1 = (0.51, 0.99) if floor == 0 else (0.01, 0.49)
+                    for index, uv in ((0, (u0, v0)), (1, (u1, v0)), (2, (u1, v1)),
+                                      (0, (u0, v0)), (2, (u1, v1)), (3, (u0, v1))):
+                        wall_positions.extend(corners[index])
+                        wall_normals.extend(normal)
+                        wall_uvs.extend(uv)
+                        wall_colors.extend(color)
+                        wall_batch_ids.append(batch_id)
+
+            # Roof fans retain the original building feature ID and height.
+            for i in range(1, len(top) - 1):
+                for point in (top[0], top[i], top[i + 1]):
+                    roof_positions.extend(point)
+                    roof_normals.extend((0.0, 1.0, 0.0))
+                    roof_uvs.extend((0.0, 0.0))
+                    roof_colors.extend(roof_color)
+                    roof_batch_ids.append(batch_id)
+
+    bin_bytes = bytearray()
+    buffer_views: list[dict] = []
+    accessors: list[dict] = []
+
+    def add_accessor(values: list[float] | list[int], component: int, kind: str,
+                     components: int, target: int | None = None, normalized: bool = False) -> int:
+        packed = struct.pack("<" + ("f" if component == 5126 else "H") * len(values), *values)
+        offset = len(bin_bytes)
+        bin_bytes.extend(pad4(packed))
+        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(packed)}
+        if target is not None:
+            view["target"] = target
+        buffer_views.append(view)
+        accessor = {
+            "bufferView": len(buffer_views) - 1,
+            "componentType": component,
+            "count": len(values) // components,
+            "type": kind,
+        }
+        if normalized:
+            accessor["normalized"] = True
+        accessors.append(accessor)
+        return len(accessors) - 1
+
+    def add_geometry(positions: list[float], normals: list[float], uvs: list[float],
+                     colors: list[float], batch_ids: list[int]) -> dict:
+        position_accessor = add_accessor(positions, 5126, "VEC3", 3, 34962)
+        pos = accessors[position_accessor]
+        pos["min"] = [min(positions[i::3]) for i in range(3)]
+        pos["max"] = [max(positions[i::3]) for i in range(3)]
+        return {
+            "POSITION": position_accessor,
+            "NORMAL": add_accessor(normals, 5126, "VEC3", 3, 34962),
+            "TEXCOORD_0": add_accessor(uvs, 5126, "VEC2", 2, 34962),
+            "COLOR_0": add_accessor(colors, 5126, "VEC3", 3, 34962),
+            "_BATCHID": add_accessor(batch_ids, 5123, "SCALAR", 1, 34962),
+        }
+
+    wall_attributes = add_geometry(wall_positions, wall_normals, wall_uvs, wall_colors, wall_batch_ids)
+    roof_attributes = add_geometry(roof_positions, roof_normals, roof_uvs, roof_colors, roof_batch_ids)
+    image = facade_png()
+    image_offset = len(bin_bytes)
+    bin_bytes.extend(pad4(image))
+    buffer_views.append({"buffer": 0, "byteOffset": image_offset, "byteLength": len(image)})
 
     gltf = {
         "asset": {"version": "2.0", "generator": "Citybuilder Patia offline pipeline"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"mesh": 0}],
-        "meshes": [{"primitives": [{
-            "attributes": {"POSITION": 0, "NORMAL": 1, "_BATCHID": 2},
-            "mode": 4,
-            "material": 0,
-        }]}],
-        "materials": [{"pbrMetallicRoughness": {
-            "baseColorFactor": [0.72, 0.69, 0.63, 1.0],
-            "metallicFactor": 0.0,
-            "roughnessFactor": 0.86,
-        }, "doubleSided": True}],
-        "accessors": [
-            {"bufferView": 0, "componentType": 5126, "count": len(positions) // 3, "type": "VEC3", "min": [min(positions[0::3]), min(positions[1::3]), min(positions[2::3])], "max": [max(positions[0::3]), max(positions[1::3]), max(positions[2::3])]},
-            {"bufferView": 1, "componentType": 5126, "count": len(normals) // 3, "type": "VEC3"},
-            {"bufferView": 2, "componentType": 5123, "count": len(batch_ids), "type": "SCALAR"},
+        "meshes": [{"primitives": [
+            {"attributes": wall_attributes, "mode": 4, "material": 0},
+            {"attributes": roof_attributes, "mode": 4, "material": 1},
+        ]}],
+        "materials": [
+            {"pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 0},
+                "metallicFactor": 0.0,
+                "roughnessFactor": 0.92,
+            }, "doubleSided": True},
+            {"pbrMetallicRoughness": {
+                "baseColorFactor": [0.92, 0.92, 0.92, 1.0],
+                "metallicFactor": 0.04,
+                "roughnessFactor": 0.88,
+            }, "doubleSided": True},
         ],
-        "bufferViews": [
-            {"buffer": 0, "byteOffset": 0, "byteLength": len(position_bytes), "target": 34962},
-            {"buffer": 0, "byteOffset": len(pad4(position_bytes)), "byteLength": len(normal_bytes), "target": 34962},
-            {"buffer": 0, "byteOffset": len(pad4(position_bytes)) + len(pad4(normal_bytes)), "byteLength": len(batch_bytes), "target": 34962},
-        ],
+        "textures": [{"sampler": 0, "source": 0}],
+        "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+        "images": [{"bufferView": len(buffer_views) - 1, "mimeType": "image/png"}],
+        "accessors": accessors,
+        "bufferViews": buffer_views,
         "buffers": [{"byteLength": len(bin_bytes)}],
         "extras": {"source": "OpenStreetMap", "license": "ODbL 1.0"},
     }
@@ -220,6 +384,7 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
         "height": [b["height"] for b in buildings],
         "floors": [b["floors"] if b["floors"] is not None else None for b in buildings],
         "heightSource": [b["heightSource"] for b in buildings],
+        "roof": [b["roof"] for b in buildings],
     }, separators=(",", ":")).encode("utf-8"))
     byte_length = 28 + len(feature) + len(batch_table) + len(glb)
     header = struct.pack("<4sIIIIII", b"b3dm", 1, byte_length, len(feature), 0, len(batch_table), 0)
@@ -241,10 +406,10 @@ def matrix(lon: float, lat: float) -> list[float]:
 
 
 def region(buildings: list[dict]) -> list[float]:
-    west = min(b["lon"] for b in buildings)
-    east = max(b["lon"] for b in buildings)
-    south = min(b["lat"] for b in buildings)
-    north = max(b["lat"] for b in buildings)
+    west = min(b["bounds"][0] for b in buildings)
+    south = min(b["bounds"][1] for b in buildings)
+    east = max(b["bounds"][2] for b in buildings)
+    north = max(b["bounds"][3] for b in buildings)
     height = max((b["height"] for b in buildings), default=9.0)
     return [math.radians(west), math.radians(south), math.radians(east), math.radians(north), 0.0, height]
 
@@ -275,10 +440,10 @@ def main() -> int:
             "transform": matrix(lon0, lat0),
         })
 
-    west = math.radians(min(b["lon"] for b in buildings))
-    south = math.radians(min(b["lat"] for b in buildings))
-    east = math.radians(max(b["lon"] for b in buildings))
-    north = math.radians(max(b["lat"] for b in buildings))
+    west = math.radians(min(b["bounds"][0] for b in buildings))
+    south = math.radians(min(b["bounds"][1] for b in buildings))
+    east = math.radians(max(b["bounds"][2] for b in buildings))
+    north = math.radians(max(b["bounds"][3] for b in buildings))
     tileset = {
         "asset": {
             "version": "1.1",

@@ -240,6 +240,7 @@ export function urbanLayer(viewer: Viewer, level: Quality) {
     failed = false
   let current: Visual,
     planted = false
+  let detailScale = 1
   let region: { roads: Street[]; list: Building[]; plants: ReturnType<typeof planting> } | undefined
   function surfaceLayer() {
     if (!region) return
@@ -287,6 +288,7 @@ export function urbanLayer(viewer: Viewer, level: Quality) {
       surfaceLayer()
       trees?.destroy()
       trees = landscape(viewer, region.plants, level)
+      trees.adjust(detailScale)
       failed = false
       show()
     } catch {
@@ -304,6 +306,10 @@ export function urbanLayer(viewer: Viewer, level: Quality) {
       if (v.city && layer && planted !== v.landscaping) surfaceLayer()
       if (v.city && !layer && !loading) void init()
       show()
+    },
+    adjust(scale: number) {
+      detailScale = Math.max(0.5, Math.min(1, scale))
+      trees?.adjust(detailScale)
     },
     destroy() {
       disposed = true

@@ -13,7 +13,7 @@ export function planting(roads: Street[], buildings: Building[], level: Settings
     }),
   )
   const trees: { point: XY; size: number; seed: number }[] = []
-  const gap = level === 'Low' ? 60 : level === 'High' ? 19 : 25
+  const gap = level === 'Low' || level === 'Performance' ? 60 : level === 'High' || level === 'Native' ? 19 : 25
   let seed = 37811
   const next = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0

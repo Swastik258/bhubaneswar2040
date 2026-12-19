@@ -72,7 +72,7 @@ else if(place.name!=='Map point')engine.current?.go({...home,...place,height:340
 const measuring=!!tool&&panel==='Measurements'&&p.layers.measure.visible&&p.layers.measure.opacity>0
 const visual=useMemo(()=>cam.mode==='2D'?{...p.visual,city:false}:p.visual,[cam.mode,p.visual])
 const data=useMemo(()=>({traffic:p.traffic,visual,building,layers:p.layers,bookmarks:p.bookmarks,tool,measuring,points,selection}),[p.traffic,visual,building,p.layers,p.bookmarks,tool,measuring,points,selection])
-const {live,orbit,status,engine,failed,ready,tiles,stats}=useMap(container,cam,settings,data,{
+const {live,orbit,status,engine,failed,ready,tiles,stats,renderer}=useMap(container,cam,settings,data,{
 view:(v,done)=>{if(v.mode==='2D'&&building)inspect(null);setCam(v);if(done){const last=usePlanner.getState().projects.find(item=>item.id===p.id)?.camera
 if(!last||last.mode!==v.mode||(['lat','lon','height','heading','pitch','roll'] as const).some(k=>Math.abs(last[k]-v[k])>1e-6))patch({camera:v})}},cursor:setCursor,
 vehicle:()=>{inspect(null);select(null);immerse(false);open('Live City')},
@@ -94,7 +94,7 @@ engine.current?.traffic.clear()
 if(!preset)widen(true)
 inspect(null);select(null)
 patch({visual:{...p.visual,city:preset?p.visual.city:true},layers:{...p.layers,buildings:{visible:true,opacity:p.layers.buildings.opacity||1}}})
-engine.current?.buildings.explore(preset)
+engine.current?.buildings.explore(preset,!preset||p.visual.city)
 if(small)show(null)
 }
 useEffect(()=>{
@@ -139,7 +139,7 @@ return <div className={immersive?'workspace immersive':expandedMap?'workspace wi
 <div className="body">
 {small&&drawer&&<button aria-label="Close drawer" className="scrim" onClick={()=>show(null)}/>}
 {(!small||left)&&<Explorer open={left} active={panel} project={p} pick={open} toggle={toggleLeft}/>}
-<div className="middle"><main className={'map '+(measuring?'drawing':'')} data-ready={ready} data-tiles={tiles} data-mode={cam.mode}>
+<div className="middle"><main className={'map '+(measuring?'drawing':'')} data-ready={ready} data-tiles={tiles} data-mode={cam.mode} data-renderer={renderer.mode} data-loaded-tiles={renderer.tiles} data-tile-features={renderer.features} data-tile-triangles={renderer.triangles}>
 <div ref={container} className="canvasHost"/>
 <SearchBox project={p} choose={l=>choose(l,true)}/>
 {!right&&<Icon label="Show information panel" className="panelToggle" icon={PanelRightOpen} onClick={toggleRight}/>}

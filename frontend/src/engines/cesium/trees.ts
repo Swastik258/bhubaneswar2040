@@ -67,7 +67,8 @@ export function landscape(
 ) {
   const { scene } = viewer
   const collection: BillboardCollection = scene.primitives.add(new BillboardCollection({ scene }))
-  const limit = new DistanceDisplayCondition(0, level === 'Low' ? 480 : 1300)
+  const maximumDistance = level === 'Low' || level === 'Performance' ? 480 : 1300
+  const limit = new DistanceDisplayCondition(0, maximumDistance)
   let built = false,
     last = ''
   return {
@@ -103,6 +104,11 @@ export function landscape(
         for (let i = 0; i < collection.length; i++) collection.get(i).color = tint
         last = v.lighting
       }
+    },
+    adjust(scale: number) {
+      const current = new DistanceDisplayCondition(0, maximumDistance * Math.max(0.5, Math.min(1, scale)))
+      for (let i = 0; i < collection.length; i++) collection.get(i).distanceDisplayCondition = current
+      scene.requestRender()
     },
     destroy() {
       scene.primitives.remove(collection)

@@ -81,7 +81,7 @@ export function AppearanceSettings({ level, ...props }: Options & { level: Setti
             checked={v[k]}
             disabled={
               k === 'shadows'
-                ? low || level === 'Automatic' || v.lighting === 'Night'
+                ? low || level === 'Performance' || level === 'Automatic' || v.lighting === 'Night'
                 : k === 'materials'
                   ? low
                   : k === 'windows' || k === 'roofs'

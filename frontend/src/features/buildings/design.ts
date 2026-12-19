@@ -23,9 +23,15 @@ export function localSun(time: Visual['lighting']) {
 }
 export function quality(level: Settings['quality'], v: Visual) {
   return {
-    high: level === 'High',
+    high: level === 'High' || level === 'Native',
     detail: level !== 'Low' && v.city && v.materials,
-    shadow: v.city && level !== 'Low' && level !== 'Automatic' && v.shadows && v.lighting !== 'Night',
+    shadow:
+      v.city &&
+      level !== 'Low' &&
+      level !== 'Performance' &&
+      level !== 'Automatic' &&
+      v.shadows &&
+      v.lighting !== 'Night',
   }
 }
 const kinds = new Map(
