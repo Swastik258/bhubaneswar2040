@@ -1,8 +1,8 @@
-import {HeadingPitchRange,Matrix4,SceneMode,type Viewer} from 'cesium'
+import {Cartesian3,HeadingPitchRange,Matrix4,SceneMode,type Viewer} from 'cesium'
 import {loadBuildings} from '@/features/buildings/patia'
-import {framing,loadStreets} from '@/features/buildings/streets'
+import {framing,loadStreets,type XY} from '@/features/buildings/streets'
 import {network} from '@/features/traffic/network'
-import {TrafficFlow,type Car} from '@/features/traffic/simulation'
+import {TrafficFlow,interpolate,type Car} from '@/features/traffic/simulation'
 import {idle,type Live,type Traffic} from '@/types/traffic'
 import {fleet,library,world} from './fleet'
 import type {Settings,Visual} from '@/types/model'
@@ -15,6 +15,8 @@ let cache:Promise<Awaited<ReturnType<typeof prepare>>>|undefined
 export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>void,level:Settings['quality']){
  const {scene,camera}=viewer
  let flow:TrafficFlow|undefined,batch:ReturnType<typeof fleet>|undefined,selected:Car|undefined
+ const followPoint:XY=[0,0],target=new Cartesian3(),offset=new HeadingPitchRange()
+ let lastReport=0
  let updateDuration=0
  let version=0,running=0,prior=0,frames=0,start=0,fps=0,night=false,following=false,heading=0,signature='',disposed=false
  let detailScale=1,visualState:Visual|undefined
@@ -36,6 +38,7 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  }
  function clear(){
  if(!selected)return
+ if(flow)flow.tracked=undefined
  selected=undefined;following=false;refresh()
  }
  function cancel(){
@@ -51,14 +54,15 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  const steps=flow.advance(dt)
  if(steps)updateDuration=(performance.now()-updateStart)/steps
  if(following&&selected){
- const difference=Math.PI/2-selected.yaw-heading
+ const difference=Math.PI/2-interpolate(selected,flow.fraction,followPoint)-heading
  heading+=Math.atan2(Math.sin(difference),Math.cos(difference))*(1-Math.exp(-dt*5))
- camera.lookAt(world(selected),new HeadingPitchRange(heading,-.36,Math.max(13,selected.length*2.4)))
+ offset.heading=heading;offset.pitch=-.36;offset.range=Math.max(13,selected.length*2.4)
+ camera.lookAt(world(followPoint,target),offset)
  camera.lookAtTransform(Matrix4.IDENTITY)
  }
  }
- batch.render(night,selected)
- scene.requestRender()
+ if(batch.render(night,selected)||following)scene.requestRender()
+ else if(now-lastReport>1000){fps=0;frames=0;publish();lastReport=now}
  if(!flow.paused||!batch.primitive.ready)running=requestAnimationFrame(frame)
  }
  const post=scene.postRender.addEventListener(()=>{
@@ -66,7 +70,7 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  const now=performance.now()
  if(!frames)start=now
  frames++
- if(now-start>=500){fps=Math.round(1000*(frames-1)/(now-start));frames=0;publish()}
+ if(now-start>=500){fps=Math.round(1000*(frames-1)/(now-start));frames=0;publish();lastReport=now}
  })
  const moved=camera.changed.addEventListener(()=>{if(flow?.paused)batch?.render(night,selected,true)})
  const manual=['pointerdown','wheel','keydown'] as const
@@ -81,7 +85,7 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  night=visual.lighting==='Night'
  batch?.setShadows(shadowsEnabled())
  batch?.adjust(detailScale)
- const key=next.enabled&&visual.city?next.density:''
+ const key=next.enabled&&visual.city?next.density+next.budget:''
  if(key===signature){
  if(flow){flow.options=next;refresh()}
  return
@@ -101,18 +105,19 @@ export function trafficLayer(viewer:Viewer,report:(live:Live)=>void,inspect:()=>
  if(version===token&&!disposed){console.warn('Traffic unavailable',error);release();report({...idle,error:true})}
  })
  }
- return {update,stopFollow,clear,updateDuration:()=>updateDuration,adjust:(scale:number)=>{detailScale=Math.max(.5,Math.min(1,scale));batch?.adjust(detailScale)},
+ return {update,retry(){if(visualState&&!flow){signature='';update(options,visualState)}},stopFollow,clear,updateDuration:()=>updateDuration,adjust:(scale:number)=>{detailScale=Math.max(.5,Math.min(1,scale));batch?.adjust(detailScale)},
  pick(id:unknown){
  const car=flow?.cars.find(c=>c.id===id)
- if(!car)return false
- following=false;selected=car;inspect();refresh();return true
+ if(!car||!flow)return false
+ flow.tracked=car;following=false;selected=car;inspect();refresh();return true
  },
  selectFirst(){const car=flow?.cars[0];if(car)this.pick(car.id)},
  follow(){
- if(!selected||scene.mode!==SceneMode.SCENE3D)return
+ if(!selected||!flow||scene.mode!==SceneMode.SCENE3D)return
  if(following){stopFollow();return}
- camera.cancelFlight();heading=Math.PI/2-selected.yaw;following=true
- camera.lookAt(world(selected),new HeadingPitchRange(heading,-.36,Math.max(13,selected.length*2.4)))
+ camera.cancelFlight();heading=Math.PI/2-interpolate(selected,flow.fraction,followPoint);following=true
+ offset.heading=heading;offset.pitch=-.36;offset.range=Math.max(13,selected.length*2.4)
+ camera.lookAt(world(followPoint,target),offset)
  camera.lookAtTransform(Matrix4.IDENTITY);refresh()
  },
  pause(){

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './city'
 test('Patia fallback selection, layer preferences and viewer teardown', async ({ page }) => {
   test.setTimeout(360000)
   await page.setViewportSize({ width: 1920, height: 1080 })
@@ -11,7 +11,7 @@ test('Patia fallback selection, layer preferences and viewer teardown', async ({
   const canvas = page.locator('.canvasHost canvas')
   const count = page.getByText(/623 buildings loaded/)
   let requests = 0
-  await page.route(/\/patia\.json$/, (route) => (++requests === 1 ? route.abort() : route.continue()))
+  await page.route(/\/patia(?:-[\w-]+)?\.json$/, (route) => (++requests === 1 ? route.abort() : route.continue()))
   await page.route('**/tiles/patia/tileset.json', (route) => route.abort())
   await page.goto('/workspace/demo')
   await button('Explore Patia in 3D').click()
@@ -44,6 +44,10 @@ test('Patia fallback selection, layer preferences and viewer teardown', async ({
     await button(mode).click()
     await expect(page.locator('.map')).toHaveAttribute('data-mode', mode)
   }
+  const restoredHeight = await page.evaluate(()=>{
+    const data=JSON.parse(localStorage.getItem('bhubaneswar.planner')!)
+    return (data.projects.find((p:{id:string})=>p.id==='demo').camera.height/1000).toFixed(2)+' km'
+  })
   const session = await page.context().newCDPSession(page)
   await session.send('Runtime.enable')
   await session.send('HeapProfiler.enable')
@@ -53,15 +57,19 @@ test('Patia fallback selection, layer preferences and viewer teardown', async ({
     const old = await canvas.elementHandle()
     await page.getByLabel('Bhubaneswar 2040 dashboard').click()
     await expect(canvas).toHaveCount(0)
-    expect(
-      await old!.evaluate((c) => (c as HTMLCanvasElement).getContext('webgl2')?.isContextLost()),
+    await expect.poll(() =>
+      old!.evaluate((c) => (c as HTMLCanvasElement).getContext('webgl2')?.isContextLost()),
     ).toBe(true)
     await old!.dispose()
     await button('Open Demo City').click()
     await expect(count).toBeVisible()
+    await expect(page.getByTestId('height')).toHaveText(restoredHeight)
     await expect(canvas).toHaveCount(1)
     await expect(page.locator('.map')).toHaveAttribute('data-renderer', 'streamed', { timeout: 60000 })
-    await button('Map Layers').click()
+    // Confirm the new workspace has taken keyboard focus before reading persisted layers.
+    await button('Map Layers').focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading',{name:'Map Layers'})).toBeVisible()
     await expect(layer).toBeChecked()
     await expect(page.getByLabel('3D Buildings opacity')).toHaveValue('55')
     await session.send('HeapProfiler.collectGarbage')

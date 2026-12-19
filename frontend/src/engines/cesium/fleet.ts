@@ -1,5 +1,6 @@
 import {Appearance,BoundingSphere,Cartesian3,Color,ComponentDatatype,Geometry,GeometryAttribute,GeometryAttributes,GeometryInstance,GeometryInstanceAttribute,Primitive,ShadowMode,Intersect,type Viewer} from 'cesium'
-import {degrees} from '@/features/buildings/streets'
+import {interpolate} from '@/features/traffic/simulation'
+import {degrees,type XY} from '@/features/buildings/streets'
 import type {Car,TrafficFlow} from '@/features/traffic/simulation'
 import {kinds,type Kind} from '@/types/traffic'
 const anchor=Cartesian3.fromDegrees(85.826,20.354)
@@ -20,8 +21,9 @@ out vec3 v_glow;
 out float v_night;
 mat2 turn(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
 void main(){
- vec4 pose=czm_batchTable_pose(batchId);
  vec4 anim=czm_batchTable_animation(batchId);
+ if(anim.w<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec4 pose=czm_batchTable_pose(batchId);
  vec4 tint=czm_batchTable_livery(batchId);
  vec3 local=vec3(localPosition.x,-localPosition.z,localPosition.y);
  if(part.x>=4.){
@@ -35,7 +37,6 @@ void main(){
  p.xyz+=pose.xyz+mat3(${axis(east)},${axis(north)},${axis(up)})*local;
  v_eye=(czm_modelViewRelativeToEye*p).xyz;
  gl_Position=czm_modelViewProjectionRelativeToEye*p;
- if(anim.w<0.)gl_Position=vec4(2.,2.,2.,1.);
  v_paint=part.x==1.?tint.rgb:pigment;
  if(anim.w>1.5)v_paint=mix(v_paint,vec3(1.,.57,.10),.46);
  v_night=mod(anim.w,2.);
@@ -85,8 +86,8 @@ function attr(values:Float32Array,size=3){
 function instance(values:number[]){
  return new GeometryInstanceAttribute({value:values,componentsPerAttribute:4,componentDatatype:ComponentDatatype.FLOAT})
 }
-export function world(car:Car,result=new Cartesian3()){
- const [lon,lat]=degrees(car.point)
+export function world(point:XY,result=new Cartesian3()){
+ const [lon,lat]=degrees(point)
  return Cartesian3.fromDegrees(lon,lat,.045,undefined,result)
 }
 export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library,shadows:boolean){
@@ -102,30 +103,34 @@ export function fleet(viewer:Viewer,flow:TrafficFlow,meshes:Library,shadows:bool
  return new GeometryInstance({geometry,id:car.id,attributes:{pose:instance([0,0,0,0]),animation:instance([0,0,0,-1]),livery:instance([paint.red,paint.green,paint.blue,1])}})
  })
  const primitive:Primitive=scene.primitives.add(new Primitive({geometryInstances:slots,asynchronous:false,compressVertices:false,shadows:shadows?ShadowMode.CAST_ONLY:ShadowMode.DISABLED,appearance:new Appearance({translucent:false,closed:false,vertexShaderSource,fragmentShaderSource,renderState:{depthTest:{enabled:true}}})}))
- let last=0,lastDraw=0,detailScale=1
+ let last=0,detailScale=1
+ const point:XY=[0,0]
  const records=flow.cars.map(()=>({pose:new Float32Array(4),animation:new Float32Array(4),visible:false}))
  function render(night:boolean,selected?:Car,force=false){
  if(!primitive.ready){scene.requestRender();return}
- const now=performance.now()
- if(!force&&detailScale<1&&now-lastDraw<16.7/detailScale)return
- lastDraw=now
  const frustum=camera.frustum.computeCullingVolume(camera.positionWC,camera.directionWC,camera.upWC)
+ let drawing=false
  const farUpdate=force||Math.abs(flow.time-last)>.12
  if(farUpdate)last=flow.time
  for(let i=0;i<flow.cars.length;i++){
  const c=flow.cars[i],slot=records[i]
- world(c,sphere.center)
+ const yaw=interpolate(c,flow.fraction,point)
+ world(point,sphere.center)
  const range=Cartesian3.distance(sphere.center,camera.positionWC)
- const visible=!flow.options.hidden.includes(c.kind)&&range<4500*detailScale&&frustum.computeVisibility(sphere)!==Intersect.OUTSIDE
+ const visible=!flow.options.hidden.includes(c.kind)&&range<1450*detailScale&&frustum.computeVisibility(sphere)!==Intersect.OUTSIDE
  if(!visible&&!slot.visible)continue
- if(visible&&slot.visible&&range>480&&!farUpdate)continue
+ if(visible&&slot.visible&&range>360*detailScale&&!farUpdate)continue
+ drawing=true
  slot.visible=visible
  const a=primitive.getGeometryInstanceAttributes(c.id)
  Cartesian3.subtract(sphere.center,anchor,scratch)
- slot.pose.set([scratch.x,scratch.y,scratch.z,c.yaw])
- slot.animation.set([range<140?c.s:0,c.steer,+c.braking,visible?Number(night)+(selected===c?2:0):-1])
+ slot.pose[0]=scratch.x;slot.pose[1]=scratch.y;slot.pose[2]=scratch.z;slot.pose[3]=yaw
+ slot.animation[0]=range<140?c.previous+(c.s-c.previous)*flow.fraction*30:0
+ slot.animation[1]=c.steer;slot.animation[2]=+c.braking
+ slot.animation[3]=visible?Number(night)+(selected===c?2:0):-1
  a.pose=slot.pose;a.animation=slot.animation
  }
+ return drawing
  }
  return {
  primitive,render,

@@ -3,7 +3,7 @@ import {Icon} from '../layout/Common'
 import type {Project} from '@/types/model'
 const items={'City View':Globe2,'Live City':Car,'Map Layers':Layers3,'Saved Locations':Bookmark,Landmarks:MapPin,Measurements:Ruler}
 export type Panel=keyof typeof items
-const future={'Infrastructure':{'Roads and Highways':Route,'Metro and Railways':TrainFront,'Residential Buildings':House,'Commercial Buildings':Building2,Hospitals:Hospital,'Educational Institutions':GraduationCap,Parks:Trees,'Industrial Areas':Factory,Airports:Plane,Utilities:Zap},'Future simulations':{Traffic:Car,Population:Users,Economy:ChartNoAxesCombined,Environment:Leaf,Electricity:Zap,'Water Supply':Droplets}}
+const future={'Infrastructure':{'Roads and Highways':Route,'Metro and Railways':TrainFront,'Residential Buildings':House,'Commercial Buildings':Building2,Hospitals:Hospital,'Educational Institutions':GraduationCap,Parks:Trees,'Industrial Areas':Factory,Airports:Plane,Utilities:Zap},'Future simulations':{'Traffic forecasts':Car,Population:Users,Economy:ChartNoAxesCombined,Environment:Leaf,Electricity:Zap,'Water Supply':Droplets}}
 export function Explorer({project,active,open,pick,toggle}:{project:Project,active:Panel,open:boolean,pick:(p:Panel)=>void,toggle:()=>void}){
 return <aside className={'explorer '+(open?'expanded':'rail')}>
 <div className="sectionTitle flex justify-between items-center"><span>City project</span><Icon icon={open?PanelLeftClose:PanelLeftOpen} label={open?'Collapse sidebar':'Expand sidebar'} onClick={toggle}/></div>

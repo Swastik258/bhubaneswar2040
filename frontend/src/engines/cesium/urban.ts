@@ -97,8 +97,8 @@ function ground(
 ) {
   const scheme = new GeographicTilingScheme()
   const size = 512,
-    low = quality === 'Low',
-    high = quality === 'High'
+    low = quality === 'Low' || quality === 'Performance',
+    high = quality === 'High' || quality === 'Native'
   const provider = new TileCoordinatesImageryProvider({
     tilingScheme: scheme,
     tileWidth: size,
@@ -151,7 +151,7 @@ function ground(
       ctx.fillStyle = '#bbb09b'
       ctx.fill(p.shape, 'evenodd')
     }
-    for (const {
+    if(sx > 0.15) for (const {
       point: [a, b],
       size,
     } of plants) {
@@ -165,7 +165,7 @@ function ground(
     }
     for (const r of nearby) stroke(r.axis, '#998f80', r.width + (r.major ? 5 : 2))
     for (const r of nearby)
-      stroke(r.axis, r.major ? '#d7c7b1' : '#c8bbab', r.width + (r.sidewalk ? 4 : r.major ? 3.8 : 1.65))
+      stroke(r.axis, r.major ? '#dfd3bf' : '#c8bbab', r.width + (r.sidewalk ? 4 : r.major ? 3.8 : 1.65))
     if (!low && sx > 0.3)
       for (const r of nearby) {
         if (r.major) {
@@ -182,7 +182,7 @@ function ground(
       ctx.fillStyle = r.path
         ? '#b59980'
         : r.major
-          ? '#485057'
+          ? '#41474d'
           : r.kind === 'service'
             ? '#686968'
             : '#575e62'
@@ -208,7 +208,7 @@ function ground(
             ]
             stroke(line([point(start), point(len - end)]), color, w)
           }
-          for (const sign of [-1, 1]) mark(sign * (r.width / 2 - 0.36), '#e3dec9', 0.17)
+          for (const sign of [-1, 1]) mark(sign * (r.width / 2 - 0.36), '#f4efdb', 0.19)
           ctx.setLineDash(high ? [3, 3] : [3.25, 3.75])
           for (let lane = 1; lane < r.lanes; lane++)
             mark((lane / r.lanes - 0.5) * r.width, '#f7efcd', 0.21)
@@ -216,7 +216,7 @@ function ground(
         }
       }
     }
-    if (!low && sx > 0.9) texture(1, 24)
+    if (!low && sx > 0.9) texture(1, 16)
     // Contact shading at foundations even when directional shadows are off.
     ctx.lineCap = 'round'
     for (const p of plots) {
@@ -228,9 +228,12 @@ function ground(
     }
     return canvas
   }
-  return new ImageryLayer(provider, { rectangle: Rectangle.fromDegrees(85.812, 20.342, 85.841, 20.369) })
+  return new ImageryLayer(provider, { maximumAnisotropy: low ? 4 : 16, rectangle: Rectangle.fromDegrees(85.812, 20.342, 85.841, 20.369) })
 }
 
+// Retain only the most recent preset's CPU placements across project reopens.
+type Plants = ReturnType<typeof planting>
+let placements: { level: Quality; value: Plants } | undefined
 export function urbanLayer(viewer: Viewer, level: Quality) {
   const { scene, imageryLayers } = viewer
   const host = scene.canvas.closest('main')
@@ -241,6 +244,28 @@ export function urbanLayer(viewer: Viewer, level: Quality) {
   let current: Visual,
     planted = false
   let detailScale = 1
+  let cancelWorker: (() => void) | undefined
+  function preparePlants(streets: Street[], list: Building[]): Promise<Plants> {
+    if (placements?.level === level) return Promise.resolve(placements.value)
+    return new Promise((resolve) => {
+      let worker: Worker
+      const finish = (value: Plants) => {
+        worker?.terminate()
+        cancelWorker = undefined
+        if (!disposed) placements = { level, value }
+        resolve(value)
+      }
+      try {
+        worker = new Worker(new URL('../../features/buildings/planting.worker.ts', import.meta.url), { type: 'module' })
+        cancelWorker = () => finish([])
+        worker.onmessage = ({data}: MessageEvent<Plants>) => finish(data)
+        worker.onerror = () => finish(planting(streets, list, level))
+        worker.postMessage([streets, list, level])
+      } catch {
+        finish(planting(streets, list, level))
+      }
+    })
+  }
   let region: { roads: Street[]; list: Building[]; plants: ReturnType<typeof planting> } | undefined
   function surfaceLayer() {
     if (!region) return
@@ -284,7 +309,9 @@ export function urbanLayer(viewer: Viewer, level: Quality) {
     try {
       const [streets, list] = await Promise.all([loadStreets(), loadBuildings()])
       if (disposed) return
-      region = { roads: streets, list, plants: planting(streets, list, level) }
+      const plants = await preparePlants(streets, list)
+      if (disposed) return
+      region = { roads: streets, list, plants }
       surfaceLayer()
       trees?.destroy()
       trees = landscape(viewer, region.plants, level)
@@ -313,6 +340,7 @@ export function urbanLayer(viewer: Viewer, level: Quality) {
     },
     destroy() {
       disposed = true
+      cancelWorker?.()
       if (host) delete host.dataset.urban
       if (layer) {
         layer.imageryProvider.errorEvent.removeEventListener(failure)

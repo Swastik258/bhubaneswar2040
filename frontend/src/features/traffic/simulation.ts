@@ -3,12 +3,18 @@ import {distance,mix,path,successors,type Edge,type Network,type Sample} from '.
 import type {XY} from '@/features/buildings/streets'
 
 const dt=1/30
-export type Car={id:string,kind:Kind,length:number,width:number,speed:number,braking:boolean,route:Sample[],s:number,end:number,point:XY,yaw:number,steer:number,index:number,wait:number,age:number,previous:number}
+export type Car={id:string,kind:Kind,length:number,width:number,speed:number,braking:boolean,route:Sample[],s:number,end:number,point:XY,yaw:number,steer:number,index:number,wait:number,age:number,previous:number,previousYaw:number,previousPoint:XY}
 export function at(route:Sample[],s:number){
  let lo=0,hi=route.length-1
  while(hi-lo>1){const mid=(lo+hi)>>1;if(route[mid].s<s)lo=mid;else hi=mid}
  const a=route[lo],b=route[hi]
  return mix(a.p,b.p,Math.min(1,Math.max(0,(s-a.s)/(b.s-a.s))))
+}
+export function interpolate(c:Car,fraction:number,point:XY){
+ const t=Math.min(1,Math.max(0,fraction/dt))
+ point[0]=c.previousPoint[0]+(c.point[0]-c.previousPoint[0])*t
+ point[1]=c.previousPoint[1]+(c.point[1]-c.previousPoint[1])*t
+ return c.previousYaw+(c.yaw-c.previousYaw)*t
 }
 export function followingSpeed(gap:number,leader:number,margin:number){
  if(gap<=margin)return 0
@@ -31,6 +37,10 @@ export class TrafficFlow{
  time=0
  paused=false
  fraction=0
+ // A selected vehicle must never respawn under the follow camera.
+ tracked?:Car
+ private bins=new Map<number,Car[]>()
+ private held=new Set<string>()
  private seed=2040
  private starts:Edge[]
  private local:Edge[]
@@ -48,12 +58,12 @@ export class TrafficFlow{
  return this.seed/4294967296
  }
  reset(){
- this.time=this.fraction=0;this.seed=2040;this.cars=[];this.locks.clear()
+ this.tracked=undefined;this.time=this.fraction=0;this.seed=2040;this.cars=[];this.locks.clear()
  const pool=pattern.map(i=>kinds[i])
  if(!pool.length)return
- for(let i=0;i<densities[this.options.density];i++){
+ for(let i=0;i<Math.min(this.options.budget,densities[this.options.density]);i++){
  const kind=pool[i%pool.length],[length,width]=sizes[kind]
- const c:Car={id:'PT-'+String(i+1).padStart(3,'0'),length,width,kind,speed:0,age:0,wait:0,previous:0,s:0,end:0,index:0,route:[],point:[0,0],braking:false,yaw:0,steer:0}
+ const c:Car={id:'PT-'+String(i+1).padStart(3,'0'),length,width,kind,speed:0,age:0,wait:0,previous:0,previousYaw:0,previousPoint:[0,0],s:0,end:0,index:0,route:[],point:[0,0],braking:false,yaw:0,steer:0}
  if(this.spawn(c,i,true))this.cars.push(c)
  }
  }
@@ -86,7 +96,7 @@ export class TrafficFlow{
  if(end-start<48)continue
  car.route=route;car.index=0;car.previous=car.s=start;car.end=end;car.speed=initial?Math.min(5,first.limit*.6):0
  car.age=initial?2:0;car.wait=0;car.braking=false
- car.point=at(route,start);car.yaw=Math.atan2(first.dy,first.dx)
+ car.previousPoint=car.point=at(route,start);car.previousYaw=car.yaw=Math.atan2(first.dy,first.dx)
  return true
  }
  return false
@@ -100,14 +110,16 @@ export class TrafficFlow{
  }
  private tick(){
  this.time+=dt
- const bins=new Map<number,Car[]>()
+ const bins=this.bins
+ for(const group of bins.values())group.length=0
  const hash=([x,y]:XY)=>Math.floor(x/35)*10000+Math.floor(y/35)
  for(const car of this.cars){
  const key=hash(car.point)
  if(!bins.has(key))bins.set(key,[])
  bins.get(key)!.push(car)
  }
- const held=new Set<string>()
+ const held=this.held
+ held.clear()
  for(const c of this.cars){
  const sample=c.route[c.index],edge=sample.edge
  const approach=distance(c.point,edge.to.point)
@@ -143,15 +155,15 @@ export class TrafficFlow{
  if(target===0&&c.speed<.4)c.speed=0
  c.braking=c.speed<last-.01||c.speed<.2
  c.wait=c.speed<.1?c.wait+dt:0
- c.previous=c.s;c.s=Math.min(c.end,c.s+c.speed*dt);c.age+=dt
- if((c.s>=c.end-.03||c.wait>18)&&this.spawn(c,Number(c.id.slice(3))-1,false))continue
+ c.previousPoint=c.point;c.previousYaw=c.yaw;c.previous=c.s;c.s=Math.min(c.end,c.s+c.speed*dt);c.age+=dt
+ if(c!==this.tracked&&(c.s>=c.end-.03||c.wait>18)&&this.spawn(c,Number(c.id.slice(3))-1,false))continue
  while(c.index<c.route.length-2&&c.route[c.index+1].s<c.s)c.index++
  const a=at(c.route,c.s-c.length*.38),b=at(c.route,c.s+c.length*.38)
  const next=Math.atan2(b[1]-a[1],b[0]-a[0]),delta=Math.atan2(Math.sin(next-c.yaw),Math.cos(next-c.yaw))
  c.steer=Math.min(.5,Math.max(-.5,delta*5))
  c.yaw+=delta*.55;c.point=at(c.route,c.s)
   }
-  bins.clear()
+  for(const group of bins.values())group.length=0
   for(const car of this.cars){
   const key=hash(car.point)
   if(!bins.has(key))bins.set(key,[])
@@ -159,17 +171,18 @@ export class TrafficFlow{
   }
   for(let i=0;i<this.cars.length;i++){
    const a=this.cars[i],key=Math.floor(a.point[0]/35)*10000+Math.floor(a.point[1]/35)
-   const nearby=new Set<Car>()
+
    for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++){
    const group=bins.get(key+x*10000+y)
-   if(group)for(const c of group)nearby.add(c)
-   }
-   for(const b of nearby){
-   if(b===a||this.cars.indexOf(b)<i)continue
+   if(!group)continue
+   for(const b of group){
+   if(b.id<=a.id||Math.abs(a.point[0]-b.point[0])>10||Math.abs(a.point[1]-b.point[1])>10)continue
   if(!overlapping(a,b))continue
   for(const c of [a,b]){
-  c.s=Math.max(c.route[0].s,c.previous-c.length*.55);c.speed=0;c.braking=true;c.wait+=dt
-  c.point=at(c.route,c.s)
+  c.s=c.previous;c.speed=0;c.braking=true;c.wait+=dt
+  c.point=c.previousPoint;c.yaw=c.previousYaw
+  while(c.index>0&&c.route[c.index].s>c.s)c.index--
+  }
   }
   }
   }

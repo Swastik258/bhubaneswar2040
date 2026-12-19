@@ -44,7 +44,6 @@ export function buildingLayer(
   let loading = false,
     disposed = false,
     explorePending = false,
-    tilePrimary = false,
     streamingRequested = false,
     fallbackRequested = false
   let visible = false,
@@ -133,7 +132,7 @@ export function buildingLayer(
       primitive.getGeometryInstanceAttributes(key).color = Tint.toValue(tint(b))
   }
   function sync() {
-    if (primitive) primitive.show = visible && opacity > 0 && !tilePrimary && scene.mode === SceneMode.SCENE3D
+    if (primitive) primitive.show = visible && opacity > 0 && (!streamingRequested || fallbackRequested) && scene.mode === SceneMode.SCENE3D
     scene.requestRender()
   }
   function focus(b?: Building, view: Preset = 'Architectural View') {
@@ -146,8 +145,8 @@ export function buildingLayer(
     sync()
     if (!b && view === 'Street Perspective' && anchor && roads.length) {
       camera.flyTo({
-        destination: Cartesian3.fromDegrees(...degrees(anchor.street), 5.8),
-        orientation: { heading: anchor.heading + Math.PI, pitch: -0.045, roll: 0 },
+        destination: Cartesian3.fromDegrees(...degrees(anchor.street), 4.4),
+        orientation: { heading: anchor.heading + Math.PI, pitch: -0.071, roll: 0 },
         duration: 1.5,
       })
       return
@@ -198,7 +197,7 @@ export function buildingLayer(
     }
   }
   function build(force = false) {
-    if (!source || primitive || disposed || (!force && streamingRequested && !fallbackRequested)) return
+    if (!source || primitive || disposed || scene.mode !== SceneMode.SCENE3D || (!force && streamingRequested && !fallbackRequested)) return
     const instances: GeometryInstance[] = []
     const ring = (points: number[][]) => Cartesian3.fromDegreesArray(points.flatMap(([x, y]) => [x, y]))
     for (const building of source) {
@@ -247,7 +246,7 @@ export function buildingLayer(
       roads = lines
       if (!disposed) {
         indexBuildings(list)
-        if (streamingRequested && !fallbackRequested) {
+        if (!visible || !opacity || scene.mode !== SceneMode.SCENE3D || (streamingRequested && !fallbackRequested)) {
           status(index.size)
           if (explorePending) focus(undefined, preset)
           explorePending = false
@@ -275,7 +274,7 @@ export function buildingLayer(
     visible = layer.visible
     const previous = selected
     selected = next
-    if (primitive && rebuild && !streamingRequested) {
+    if (primitive && rebuild && (!streamingRequested || fallbackRequested)) {
       const list = Array.from(index.values(), (i) => i.building)
       scene.primitives.remove(primitive)
       primitive = undefined
@@ -288,7 +287,7 @@ export function buildingLayer(
       paint(previous)
       paint(selected)
     }
-    if (visible && source && !primitive && (!streamingRequested || fallbackRequested)) build(fallbackRequested)
+    if (visible && opacity>0 && source && !primitive && (!streamingRequested || fallbackRequested)) build(fallbackRequested)
     light()
     sync()
   }
@@ -300,16 +299,18 @@ export function buildingLayer(
     sync,
     load,
     focus,
-    setStreamingRequested(value: boolean, layerVisible: boolean) {
-      const changed = streamingRequested !== value
+    setStreamingRequested(value: boolean) {
+      if (streamingRequested !== value) fallbackRequested = false
       streamingRequested = value
-      if (changed && value) fallbackRequested = false
-      if (!value) fallbackRequested = false
-      if (layerVisible && !value && source && !primitive) build()
+      if (value && !fallbackRequested && primitive) {
+        scene.primitives.remove(primitive)
+        primitive = undefined
+        pendingPaint = false
+      }
     },
-    setTilePrimary(value: boolean) {
-      tilePrimary = value
-      sync()
+    retryStream() {
+      fallbackRequested = false
+      this.setStreamingRequested(true)
     },
     fallback() {
       fallbackRequested = true
@@ -320,10 +321,7 @@ export function buildingLayer(
     },
     explore(view: Preset = 'Architectural View', useStreaming = true) {
       preset = view
-      if (scene.mode === SceneMode.SCENE3D) {
-        streamingRequested = useStreaming
-        if (useStreaming) fallbackRequested = false
-      }
+      if (!source && scene.mode === SceneMode.SCENE3D) streamingRequested = useStreaming
       if (source) focus(undefined, preset)
       else {
         explorePending = true
@@ -337,7 +335,7 @@ export function buildingLayer(
       cancelAnimationFrame(frame)
       for (const name of inputs) scene.canvas.removeEventListener(name, manual)
       afterRender()
-      atlas?.destroy()
+      if (atlas && !atlas.isDestroyed()) atlas.destroy()
       if (primitive) scene.primitives.remove(primitive)
       index.clear()
       source = undefined

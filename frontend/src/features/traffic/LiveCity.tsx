@@ -11,13 +11,14 @@ export function LiveCity({options:o,live,city,engine,change,follow}:Props){
  return <>
  <section className="livePanel">
  <label className="flex items-center gap-2"><input type="checkbox" checked={o.enabled} onChange={()=>change({enabled:!o.enabled})}/>Enable traffic</label>
- <small>Illustrative traffic on mapped Patia streets. Speeds and demand are simulated.</small>
+ <small>Illustrative simulation on mapped Patia streets. No live traffic feed.</small>
  {o.enabled&&!city&&<Button size="sm" onClick={()=>change({enabled:true})}>Return to City View</Button>}
- {live.error&&<p role="alert">Traffic unavailable. Toggle traffic to retry.</p>}
+ {live.error&&<p role="alert">Traffic unavailable. <button className="link" onClick={()=>engine.current?.traffic.retry()}>Retry traffic</button></p>}
+ {o.enabled&&city&&!live.error&&live.active===0&&<small role="status">Loading vehicles and street connections…</small>}
  {o.enabled&&city&&<><div className="flex items-center gap-2">
  <Icon label={live.paused?'Play traffic':'Pause traffic'} icon={live.paused?Play:Pause} onClick={()=>engine.current?.traffic.pause()}/>
  <Icon label="Restart simulation" icon={RotateCcw} onClick={()=>engine.current?.traffic.restart()}/>
- <output className="tabular-nums">{clock}</output>
+ <output data-testid="traffic-clock" className="tabular-nums">{clock}</output>
  <b className="ml-auto">{live.paused?'Paused':live.fps+' FPS'}</b></div>
  <dl><dt>Active vehicles</dt><dd data-testid="fleet-count">{live.active}</dd><dt>Moving vehicles</dt><dd>{live.moving}</dd></dl>
  {!car&&live.active>0&&<Button size="sm" variant="outline" onClick={()=>engine.current?.traffic.selectFirst()}>Inspect first vehicle</Button>}
@@ -31,6 +32,7 @@ export function LiveCity({options:o,live,city,engine,change,follow}:Props){
  <button className="link" onClick={()=>engine.current?.traffic.clear()}>Clear vehicle</button></section>}
  <section className="livePanel">
  <label>Traffic density<select value={o.density} onChange={e=>change({density:e.target.value as Traffic['density']})}>{Object.entries(densities).map(([name,count])=><option key={name} value={name}>{name} · {count}</option>)}</select></label>
+ <label>Vehicle limit<select value={o.budget} onChange={e=>change({budget:Number(e.target.value) as Traffic['budget']})}>{[20,50,100,150].map(v=><option key={v} value={v}>{v} vehicles</option>)}</select></label>
  <label>Simulation speed<select value={o.speed} onChange={e=>change({speed:Number(e.target.value) as Traffic['speed']})}>{[.5,1,2,5].map(v=><option key={v} value={v}>{v}×</option>)}</select></label>
  <label>Following distance · {o.gap} m<input type="range" min="1" max="6" step=".5" value={o.gap} onChange={e=>change({gap:+e.target.value})}/></label>
  <h4>Vehicle categories</h4>

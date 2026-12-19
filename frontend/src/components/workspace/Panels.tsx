@@ -16,7 +16,7 @@ return <>
 <div className="flex gap-2 mt-3 flex-wrap"><Button size="sm" onClick={save}><BookmarkPlus size={15}/>Bookmark</Button><Button size="sm" variant="outline" onClick={reset}>City overview</Button></div></section>}
 <section><h4>City information</h4>
 <h3 className="flex items-center gap-2"><MapPin size={17}/>Bhubaneswar</h3><p>Odisha, India</p>
-<dl><dt>{selection?'Selected':'Camera'} coordinates</dt><dd>{format(selection??cam)}</dd><dt>{cam.mode==='2D'?'Map width':'Altitude'}</dt><dd data-testid="height">{(cam.height/1000).toFixed(2)} km</dd>
+<dl><dt>{selection?'Selected':'Camera'} coordinates</dt><dd>{format(selection??cam)}</dd><dt>{cam.mode==='2D'?'Map width':'Altitude'}</dt><dd data-testid="height">{cam.height<10?cam.height.toFixed(1)+' m':(cam.height/1000).toFixed(2)+' km'}</dd>
 <dt>Map mode</dt><dd>{cam.mode} {cam.mode==='3D'?'globe':'map'}</dd>
 <dt>Active layers</dt><dd title={active.map(([k])=>layers[k as keyof typeof layers]).join(', ')}>{active.length} / {Object.keys(layers).length}</dd></dl>
 <small>WGS84 ellipsoid · No terrain elevation</small></section>

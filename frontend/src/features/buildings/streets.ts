@@ -127,7 +127,7 @@ export function streets(features: Feature[]) {
     )
       {
         r.width = Math.max(5.5, r.width / 2)
-        r.direction ??= 1
+        if (!features.find((f) => f.id === r.id)?.properties.oneway) r.direction ??= 1
       }
   }
   return result

@@ -1,118 +1,52 @@
 # Architecture
 
-## Client
+## Client and storage
 
-The Vite root is frontend/. BrowserRouter renders Dashboard, Settings or a project-keyed Workspace. The dashboard stays independent of Cesium's runtime. The checked-in shadcn-style Button uses the Radix Slot and class-variance-authority pattern, with aliases in components.json. Layout primitives use native buttons, forms, dialogs and range inputs. The stylesheet defines light and dark tokens, and the system theme follows a media query.
+The Vite application lives under `frontend/`. React Router owns the combined landing page and project manager at `/`, `/settings`, `/data-sources` and project-keyed `/workspace/:projectId`. The introduction displays captures from the running app. Cesium is behind the workspace's lazy engine import. No service or account is required.
 
-- src/pages composes the routes. src/components contains shared layout, UI components, dashboard artwork, map controls and workspace panels.
-- src/features contains project editing, local search and map layers. src/data/landmarks.json contains decimal latitude and longitude, categories, descriptions and OpenStreetMap object URLs.
-- src/types/model.ts defines validated models. src/stores/usePlanner.ts manages changes and src/services/repository.ts encapsulates local storage.
-- src/hooks/useMap.ts owns the viewer lifecycle. src/engines/cesium handles the scene, input, imagery, drawing and PNG export. src/utils/measure.ts computes ellipsoidal distances and polygon areas via GeographicLib.
+Zustand commits through the repository interface. A single `bhubaneswar.planner` document contains settings and projects. Version 1 is unchanged. Zod supplies defaults for missing guide and traffic budget fields. Balanced retains the existing stored `Medium` value. Previous quality choices and existing project shadow preferences remain readable. Invalid or unsupported data keeps its original localStorage value and opens an in-memory session with a warning. Tabs do not merge updates.
 
-## Storage
+Saved state includes project year, visual options, traffic preferences, layers, bookmarks, searches and camera. Positions use degrees, orientation uses radians and heights use metres. In 2D height describes projected view width. Live traffic state, active selection, drawings and open panels are transient. GeographicLib computes WGS84 distances and polygon areas.
 
-One version 1 document at `bhubaneswar.planner` contains projects and preferences. Zod validates both reads and writes. The demo seeds only an empty repository. A missing or incompatible storage service leaves a visible warning and an in-memory session. A failed write is reported. Projects include a year, dates, recent locations, layers, camera pose and bookmarks. Each bookmark uses degrees for position, metres for height, radians for orientation and an ISO creation time. In 2D Cesium uses projected view width for height. Data is browser-local and simultaneous tabs do not merge changes. Pointer, drawing, open drawers and frame samples are transient.
+## Rendering
 
-For future backend work, introduce async hydration and error handling at the repository boundary, then map project IDs to FastAPI resources backed by PostgreSQL. Store spatial points in PostGIS using SRID 4326, longitude first. Add revisions for conflict detection before shared editing. Simulation results would be separate scenario records, leaving geographic observations intact.
+The viewer uses an ellipsoid and an HTTPS XYZ imagery provider. Decoded image promises signal map availability separately from WebGL initialization. The map always credits OpenStreetMap. The provider and the PNG export must be reviewed together if imagery changes.
 
-## Cesium
+`useMap` creates one viewer after the lazy import and skips disposed StrictMode probes. It saves the final pose at page hide and cleanup. The engine samples camera and cursor changes, handles layout resizing, updates diagnostics twice per second during continuous rendering and uses request-render mode. The viewer releases input handlers, observers, listeners, workers, layers and animation callbacks on teardown. The guarded Cesium 1.138 mitigation evicts this context's 16×16 and 9×9 shared ellipsoid index buffers and requests WebGL context loss when supported. Recheck these internal caches after upgrades.
 
-Vite defines CESIUM_BASE_URL and copies Assets, Workers, Widgets and ThirdParty from the same Cesium install into /cesium/. The widgets override keeps both packages on one engine. Check npm ls @cesium/engine after upgrades. The dynamic import starts on entering the editor. A disposed flag prevents initialization after a StrictMode probe or early navigation. The hook removes pagehide listeners and captures the final camera before destroying the viewer. ResizeObserver handles sidebar changes. Camera and pointer events are sampled, with the final pose saved at movement end.
+Cesium's default browser-recommended resolution ignored DPR even at scale 1. The viewer now uses device pixels. A safety budget caps the drawing buffer at 3840×2160 pixels in total and 8192 pixels per axis. The overlay reports buffer dimensions, DPR, effective scale, frame interval, resident features, triangle count, configured cache and simulation time. FXAA stays off to preserve edges. MSAA requests are subject to hardware support.
 
-The viewer starts without a default base layer, geocoder, sky, expensive lighting effects or ion terrain. The provider factory creates a URL-template layer and observes decoded image promises and provider errors. A retry replaces only the street layer. VITE_TILE_URL may specify a compatible XYZ endpoint with {z}, {x} and {y}. Any provider change also requires reviewing map and exported image credits and cross-origin image permissions. Elevation would replace EllipsoidTerrainProvider independently of imagery or a future building geometry source.
+| Graphics | Requested scale | MSAA | Base tile cache |
+| --- | ---: | ---: | ---: |
+| Low | 0.85 | 1 | 64 MiB |
+| Balanced | 1.00 | 2 | 96 MiB |
+| High | 1.00 | 4 | 128 MiB |
+| Automatic | 1.00 to 0.85 | 2 | 96 MiB |
+| Native | 1.00 | 2 | 128 MiB |
+| Performance | 0.65 | 1 | 48 MiB |
 
-The geographic grid uses Cesium's geographic tiling scheme. One point primitive collection holds local, saved, selected and drawing vertices. Transient entities show geodesic lines and polygon fills. The viewer renders on demand with an infinite simulation-time threshold. Rendering scale is applied relative to the browser device-pixel ratio: Performance/Low use 0.65, Medium and initial Automatic use 0.90, and High/Native use 1.00. Native is the explicit unscaled option; unlike the previous implementation, it is not capped by a second device-pixel-ratio clamp. The viewer requests 2x MSAA with FXAA disabled to avoid softening facade details or paying for supersampling. The optional overlay reports rendering scale and samples rendered frames during movement. It displays the last sample while idle.
+Balanced is the default for new profiles. High and Native enable denser trees and order-independent translucency. New projects start with shadows off. Automatic first shortens distant tree and vehicle ranges and relaxes tile screen-space error. Ten sampled intervals averaging over 33 ms can advance the next step after a three-second cooldown. Only later steps lower scale to 0.92 then 0.85. Nine ten-frame windows averaging under 24 ms and an eight-second cooldown restore each step, resolution first. Gaps of 500 ms or more are excluded. Manual settings do not adapt.
 
-## Scalable geographic rendering
+## Patia geometry
 
-The offline pipeline is `frontend/scripts/generate_patita_tiles.py`. It reads
-the checked-in Patia GeoJSON snapshots, validates polygon rings and
-coordinates, deduplicates stable OSM feature IDs and writes
-`frontend/public/tiles/patia/`. The output is grouped into approximately
-500 metre longitude/latitude grids and packaged as hierarchical Cesium
-`1.1` 3D Tiles with region bounding volumes and B3DM building content.
-Geographic vertices and tile origins use ellipsoidal WGS84 ECEF coordinates;
-tile-local East/North/Up is encoded in GLTF's Y-up frame and corrected by
-Cesium's default B3DM model transform.
+The offline generator `scripts/generate_patita_tiles.py` uses Python 3, Node and the locked Cesium dependency tree. Run `npm run tiles` on Windows after `npm ci`, or `python3 scripts/generate_patita_tiles.py` on Linux. Hosting uses checked-in output. No remote fetch occurs.
 
-The pipeline metadata and root tileset are source-linked: `ODbL 1.0`,
-`© OpenStreetMap contributors`, stable building IDs and estimated-versus-mapped
-height provenance. A future regional import should add a bounded
-GeoJSON/GeoPackage conversion stage and additional root children rather than
-changing the viewer or introducing a second renderer.
+The pipeline groups the same 623 OSM IDs into 13 cells of 0.0045 degrees. Positions use ellipsoidal WGS84 ECEF and local ENU encoded for glTF Y-up. The manifest has an empty root and spatial leaves. A single Node pass triangulates concave roofs with inner rings using Cesium's installed earcut package, checking area deviation. Each tile has separate wall and roof materials. Wall bays fit complete edges, ground and upper storeys use upright UVs in a 128×256 embedded atlas and the sampler requests linear filtering with trilinear mipmaps. The batch table carries IDs, names, kind, heights, floors, source and roof metadata.
 
-`src/engines/cesium/streaming.ts` owns one Cesium 3D Tiles primitive. It uses
-camera-dependent SSE refinement, dynamic SSE, cache budgets, moving-camera
-request culling and bounded tile-cache overflow. After the first building
-tile is loaded, streamed buildings become primary and the static Patia
-primitive is hidden;
-tileset failure restores the static primitive. Both paths preserve OSM IDs,
-metadata, selection and opacity. Streamed rendering, feature selection,
-measurement coexistence and the static fallback are exercised in Chromium.
-2D mode and Map View do not activate the streaming primitive. Teardown
-removes the tileset from Cesium's primitive collection once, destroys the
-static and vehicle primitives, disconnects observers and listeners, cancels
-animation work, destroys the viewer and releases its WebGL context.
+Cesium handles frustum selection, foveated request priority, screen-space refinement, moving-camera culling and cache eviction. A move-end trim releases unselected tiles. Cache overflow is set to half the base budget. These are configured limits, not measured GPU memory. Leaves have a single mesh resolution. Detail also changes through mipmaps, globe imagery refinement, tree range and vehicle updates. There are no alternate coarse building meshes.
 
-Each B3DM GLB now includes tiled facade UVs, per-building color variation,
-separate roof material, corrected wall normals and an embedded, mipmapped
-window/frame/entrance atlas. Ground and upper floors use distinct texture
-regions. This restores architectural detail in the streamed renderer without
-changing OSM footprints, IDs, WGS84 positions or heights. The detailed static
-facade shader remains the fallback. Streamed content is still simple extruded
-footprints rather than photogrammetry; texture detail fades naturally through
-GPU mipmaps. Pavement texture, road markings, shared tree sprites and vehicle
-materials remain in the existing Cesium layers.
+Only one geometry path is active. A streamed request removes the static primitive first. Failure detaches the tileset and restores the batched local primitive. Retrying reverses this switch. Map View and edits to baked material settings use local geometry. 2D hides both. Stream creation is guarded against duplicate requests and stale generations. Unload removes feature references. Selection styling and opacity reapply when content returns. Both renderers share the footprint index, metadata and camera frames.
 
-The streamed tileset is configured to cast, but not receive, shadows. Cesium's
-default receive behavior produced self-shadow artifacts across the flat roof
-faces; cast-only mode preserves shadows on surrounding surfaces while
-keeping roof materials clean. The static fallback already uses cast-only
-shadows.
+## Streets and traffic
 
-Automatic quality begins at 0.90 and never scales below 0.85. Six consecutive
-rendered intervals above 28 ms disable shadows (already off in Automatic),
-reduce the decorative-tree visibility range and vehicle render/update work,
-relax tileset SSE slightly, then move resolution to 0.85. It returns to 0.90
-only after 120 consecutive intervals below 18 ms and a 30-second cooldown.
-Nearby building facades are not removed by this adaptation. Performance is an
-explicit 0.65 resolution preset; Medium is the Balanced 0.90 preset; Native
-and High are 1.00. Tileset cache budgets range from 96 MB for Performance/Low
-to 384 MB for High/Native.
-When developer diagnostics are enabled, the overlay reports rendered frame
-rate and interval, drawing-buffer size, active tile/feature/triangle counts,
-the configured cache budget and average fixed-step traffic update duration.
-The cache budget is an estimate/configuration limit, not measured GPU memory.
+Mapped lines are projected into local metres. A Cesium imagery layer composites asphalt, paving, median gaps, markings and contact shading on the ground. Power-of-two textures support mipmaps and anisotropic filtering. Seeded planting runs in a module worker with a synchronous fallback. Only the latest placement result and reusable canopy sprites are cached. Cesium billboards share the canopy atlas and fade with distance.
 
-### Production quality validation
+Traffic uses a clearance-tested directed road graph, left-side offsets, fixed 30 Hz ticks and interpolated poses. Explicit direction, level and speed tags take precedence when available. This snapshot has highway classes and some names. Paired carriageways are inferred from opposed parallel lines. Otherwise travel is two-way. Widths and speeds are heuristic. Turns are sampled curves. Cars stop at blocked junctions or route ends and can recycle. A selected vehicle keeps its route until cleared to avoid a camera jump. This is illustrative motion and cannot predict congestion.
 
-The production run used Chrome 159 on Intel Iris Xe through ANGLE/D3D11 at
-DPR 1. Medium rendered at 0.90 with 2x MSAA. At 1920×1080, the canvas CSS
-viewport was 1420×923; Native used a matching drawing buffer, while
-Performance rendered at 923×599 (0.65). The streamed renderer was active and
-loaded 7 tiles / 496 features at that view. At 1366×768 it loaded 8 tiles /
-498 features.
+Density and vehicle limits bound the fleet to 20, 50, 100 or 150. One batched Cesium primitive reuses GLB mesh templates with per-instance pose, paint, steering and light attributes. Frustum and distance tests skip hidden updates, and far poses update less frequently. This uses Cesium batches and billboard instancing. It does not require private WebGL draw commands. Pause stops the animation loop after initialization. Manual camera input stops following.
 
-| Viewport | Vehicles | Average diagnostic FPS |
-| --- | ---: | ---: |
-| 1366×768 | 0 / 20 / 50 / 100 | 36.9 / 52.6 / 50.9 / 45.9 |
-| 1920×1080 | 0 / 20 / 50 / 100 | 33.0 / 36.1 / 12.9 / 13.7 |
+## Source and distribution
 
-These are averages of 80 coarse overlay samples during camera movement in one
-sequential run, not raw per-frame or monitor-present rates. Sample interval
-p50/p95 were 83.7/130.8 ms at 1920×1080 with 50 vehicles, and 76.9/133.2 ms
-with 100. The run therefore did not meet the 30-FPS target at the two higher
-traffic densities. The overlay reported less than 1 ms per simulation tick;
-the largest observed individual tile request was 27.1 ms. The captured heap
-was 43.1–48.4 MiB after collection. Those figures do not isolate GPU time or
-prove the source of the frame stalls. 1% lows and GPU memory were not
-measured. The 96–384 MB Cesium cache settings are budgets only.
+The [OSM extract](https://api.openstreetmap.org/api/0.6/map.json?bbox=85.817,20.347,85.836,20.365) supplied the footprints and 707 highway lines. The 20 landmarks are OSM nodes, way centres and approximate reference points. The browser makes no Overpass or geocoding calls. Downloads and ODbL links are on the sources page. The height pipeline prefers mapped measurements, then floors × 3 m, then type, then 9 m. One apartment receives 15 m and 622 receive 9 m. Optional local variation changes only the illustrative extrusion.
 
-The ten-cycle browser test verified one canvas while open and WebGL context
-loss/removal on close. Post-GC heap increased from 52.3 to 57.6 MiB over ten
-reopens, so the short test does not rule out gradual retention. The
-production 10-minute soak is tracked in `docs/progress.md`.
-
-## Geographic sources
-
-The 20 local entries were extracted from OpenStreetMap via Overpass. Nodes use their recorded coordinates. Ways use the bounding-box centre returned by out center. Named districts use reference points where necessary, including Sailashree Vihar, Infocity Road, Jayadev Vihar Square and Rasulgarh Square. These are navigation aids, not surveyed boundaries. The project card uses a simplified SVG rendering of OSM street geometry around the initial view. The application does not query Overpass or Nominatim at runtime.
+The Vite build copies Cesium Workers, Assets, Widgets and ThirdParty, Cesium notices, Inter's license and downloadable data. It strips the package demo ion key from the production engine. GLB vehicles are generated locally by `scripts/vehicles.mjs` under CC0. Tree sprites, walls and road textures are generated locally. See [deployment](amplify-deployment.md) for the public tile provider review.

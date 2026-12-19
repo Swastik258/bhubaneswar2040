@@ -1,0 +1,23 @@
+{
+  "name": "phase2",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test.mjs",
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "postinstall": "node assets.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@types/geojson": "^7946.0.16",
+    "cesium": "^1.148.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

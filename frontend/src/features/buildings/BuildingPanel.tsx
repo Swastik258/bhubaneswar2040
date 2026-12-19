@@ -20,7 +20,7 @@ export function BuildingPanel({
 }) {
   if (b)
     return (
-      <section className="selected">
+      <section className="selected" aria-label="Selected building">
         <h3>{b.name}</h3>
         <p>
           {b.kind} · {b.id}
@@ -32,6 +32,7 @@ export function BuildingPanel({
           <dd>{b.floors ?? 'Unavailable'}</dd>
         </dl>
         <p>{b.source}</p>
+        {b.name !== 'Unnamed building' && <small>Name from OpenStreetMap</small>}
         <p>Lat, lon · {format(b)}</p>
         <a href={'https://www.openstreetmap.org/' + b.id} target="_blank" rel="noreferrer">
           OpenStreetMap record ↗
@@ -54,7 +55,7 @@ export function BuildingPanel({
       <Button size="sm" disabled={!ready || status === 'loading'} onClick={explore}>
         Explore Patia in 3D
       </Button>
-      <small role="status">
+      <small role="status" className="mt-2">
         {typeof status === 'number'
           ? status + ' buildings loaded · estimated heights'
           : status === 'loading'

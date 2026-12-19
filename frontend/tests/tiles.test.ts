@@ -1,3 +1,5 @@
+import {parseBuildings} from '@/features/buildings/patia'
+import footprints from '@/data/patia.json'
 import {existsSync,readFileSync,readdirSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {expect,it} from 'vitest'
@@ -24,6 +26,26 @@ it('ships one B3DM for every tile and preserves 623 source features',()=>{
   expect(content.readUInt32LE(4)).toBe(1)
   expect(content.readUInt32LE(8)).toBe(content.length)
  }
+})
+
+it('matches every batch entry and its height provenance to a unique source footprint',()=>{
+ const source=new Map(parseBuildings(footprints).map(b=>[b.id,b]))
+ for(const file of readdirSync(tiles).filter(name=>name.endsWith('.b3dm'))){
+  const bytes=readFileSync(resolve(tiles,file))
+  const start=28+bytes.readUInt32LE(12)+bytes.readUInt32LE(16)
+  const end=start+bytes.readUInt32LE(20)
+  expect(end%8).toBe(0)
+  const table=JSON.parse(bytes.toString('utf8',start,end))
+  for(const [index,id] of table.id.entries()){
+    const b=source.get(id)
+    expect(b).toBeDefined()
+    expect(table.height[index]).toBe(b!.metres)
+    expect(table.heightSource[index]).toBe(b!.source)
+    expect(table.name[index]||'Unnamed building').toBe(b!.name)
+    source.delete(id)
+  }
+ }
+ expect(source.size).toBe(0)
 })
 
 it('does not silently remove the static fallback when tiles are unavailable',()=>{

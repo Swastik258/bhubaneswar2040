@@ -6,6 +6,7 @@ import {landmarks} from '@/features/city-explorer/search'
 
 import {urbanLayer} from './urban'
 import {JulianDate,ShadowMode} from 'cesium'
+import {AdaptiveQuality,presets,renderScale} from '@/features/buildings/resolution'
 import {localSun,quality} from '@/features/buildings/design'
 import {buildingLayer,type Orbit} from './buildings'
 import type {Building,LoadState} from '@/features/buildings/patia'
@@ -24,7 +25,7 @@ view:(value:View,save:boolean)=>void
 choose:(p:Place)=>void
 cursor:(value:Point)=>void
 tiles:(value:TileState)=>void
-renderer:(mode:'static'|'streamed',tiles:number,features:number,triangles:number)=>void
+renderer:(mode:'static'|'streamed',tiles:number,features:number,triangles:number,fallback?:boolean)=>void
 stats:(info:string)=>void
 failure:()=>void
 }
@@ -53,7 +54,8 @@ function releaseEllipsoidBuffers(canvas: HTMLCanvasElement) {
 
 export function createMap(container:HTMLDivElement,initial:View,prefs:Settings,cb:Callbacks){
 const viewer=new Viewer(container,{
-animation:false,timeline:false,infoBox:false,selectionIndicator:false,homeButton:false,fullscreenButton:false,sceneModePicker:false,navigationHelpButton:false,geocoder:false,baseLayerPicker:false,baseLayer:false,skyBox:false,shadows:false,terrainProvider:new EllipsoidTerrainProvider(),sceneMode:initial.mode==='2D'?SceneMode.SCENE2D:SceneMode.SCENE3D,mapMode2D:MapMode2D.ROTATE,requestRenderMode:true,maximumRenderTimeChange:Infinity,msaaSamples:2,showRenderLoopErrors:false
+animation:false,timeline:false,infoBox:false,selectionIndicator:false,homeButton:false,fullscreenButton:false,sceneModePicker:false,navigationHelpButton:false,geocoder:false,baseLayerPicker:false,baseLayer:false,skyBox:false,shadows:false,terrainProvider:new EllipsoidTerrainProvider(),sceneMode:initial.mode==='2D'?SceneMode.SCENE2D:SceneMode.SCENE3D,mapMode2D:MapMode2D.ROTATE,requestRenderMode:true,maximumRenderTimeChange:Infinity,orderIndependentTranslucency:prefs.quality==='High'||prefs.quality==='Native',
+useBrowserRecommendedResolution:false,msaaSamples:presets[prefs.quality].samples,showRenderLoopErrors:false
 })
 const {scene,camera,imageryLayers}=viewer
 const controller=scene.screenSpaceCameraController
@@ -64,22 +66,19 @@ controller.tiltEventTypes=[CameraEventType.MIDDLE_DRAG,CameraEventType.PINCH,{ev
 scene.globe.showGroundAtmosphere=false
 scene.globe.baseColor=Color.fromCssColorString('#233146')
 scene.globe.maximumScreenSpaceError=prefs.quality==='Low'?3:2
+scene.globe.tileCacheSize=64
 scene.globe.preloadAncestors=false
 scene.globe.preloadSiblings=false
 scene.postProcessStages.fxaa.enabled=false
 scene.backgroundColor=Color.fromCssColorString('#0b1018')
 viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
-const scales={Performance:.65,Low:.65,Medium:.9,High:1,Native:1,Automatic:.9}
-let automaticScale=scales.Automatic
-let automaticDetailScale=1
-let automaticCooldown=Number.NEGATIVE_INFINITY
-let automaticSlowFrames=0
-let automaticFastFrames=0
+const adaptive = new AdaptiveQuality()
+let requestedScale: number = presets[prefs.quality].scale
 function resize(){
-const scale=prefs.quality==='Automatic'?automaticScale:scales[prefs.quality]
-viewer.resolutionScale=scale
+viewer.resolutionScale=renderScale(requestedScale,container.clientWidth,container.clientHeight,window.devicePixelRatio)
 viewer.resize();scene.requestRender()
 }
+window.addEventListener('resize',resize)
 const observer=new ResizeObserver(resize)
 observer.observe(container);resize()
 let generation=0
@@ -102,30 +101,18 @@ scene.shadowMap.maximumDistance=1800
 const urban=urbanLayer(viewer,prefs.quality)
 const traffic=trafficLayer(viewer,cb.live,cb.vehicle,prefs.quality)
 const streaming=tileStream(viewer,prefs.quality,(state,tiles=0,features=0,triangles=0,error)=>{
-  if(state==='active'){
-    const streamed=features>0
-    buildings.setTilePrimary(streamed)
-    cb.renderer(streamed?'streamed':'static',tiles,features,triangles)
-  }else if(state==='inactive'||state==='loading'){
-    buildings.setTilePrimary(false)
-    cb.renderer('static',tiles,features,triangles)
-  }else if(state==='ready'||state==='progress'){
-    const streamed=features>0
-    buildings.setTilePrimary(streamed)
-    cb.renderer(streamed?'streamed':'static',tiles,features,triangles)
-  }else if(state==='error'){
-    buildings.setTilePrimary(false)
+  if (state==='error') {
     buildings.fallback()
-    cb.renderer('static',0,0,0)
     console.warn('Using static Patia buildings after tile failure',error)
   }
+  cb.renderer(features>0?'streamed':'static',tiles,features,triangles,state==='error')
 })
 function environment(v:Project['visual']){
  const {city,lighting}=v
  if(scene.skyAtmosphere)scene.skyAtmosphere.show=city&&lighting!=='Night'
  scene.fog.enabled=city
  scene.fog.density=.00013
- scene.globe.maximumScreenSpaceError=city?(prefs.quality==='Low'?2.5:1.3):(prefs.quality==='Low'?3:2)
+ scene.globe.maximumScreenSpaceError=city?(prefs.quality==='Low'?2.5:quality(prefs.quality,v).high?1.3:1.7):(prefs.quality==='Low'?3:2)
  urban.update(v)
  viewer.clock.currentTime=JulianDate.fromDate(localSun(city?lighting:'Afternoon'))
  const shadow=quality(prefs.quality,v).shadow
@@ -140,9 +127,13 @@ function draw(next:SceneData){
 if(data?.visual!==next.visual)environment(next.visual)
 if(data?.traffic!==next.traffic||data?.visual!==next.visual)traffic.update(next.traffic,next.visual)
 data=next
-buildings.setStreamingRequested(data.layers.buildings.visible&&data.visual.city&&scene.mode===SceneMode.SCENE3D,data.layers.buildings.visible)
+const {city,windows,materials,roofs,variation,intensity}=data.visual
+// The offline facades are baked. Edited materials use the local shader instead.
+const stream=data.layers.buildings.visible&&data.layers.buildings.opacity>0&&city&&windows&&materials&&roofs&&!variation&&intensity===1&&scene.mode===SceneMode.SCENE3D
+if(!stream)streaming.update(false)
+buildings.setStreamingRequested(stream)
 buildings.update(data.layers.buildings,data.building,data.visual)
-streaming.update(data.layers.buildings.visible&&data.visual.city)
+if(stream)streaming.update(true)
 streaming.select(data.building?.id)
 streaming.setOpacity(data.layers.buildings.opacity)
 const {layers,bookmarks,selection,points,tool}=data
@@ -200,7 +191,6 @@ const p=ground(endPosition);if(p)cb.cursor(p)
 },ScreenSpaceEventType.MOUSE_MOVE)
 events.setInputAction(({position:xy}:{position:Cartesian2})=>{
 const p=ground(xy)
-if(!p)return
 const picked=!data?.measuring?scene.pick(xy):undefined
 const place=picked?.id
 if(!data?.measuring&&traffic.pick(place))return
@@ -210,13 +200,13 @@ if(feature){
 streaming.select(feature.id)
 const tiled=buildings.tile(feature.id)
 if(tiled)return cb.building(tiled)
-cb.choose({...p,name:'Map point'})
+if(p)cb.choose({...p,name:'Map point'})
 return
 }
 streaming.select(undefined)
 const building=buildings.pick(place)
 if(building)return cb.building(building)
-cb.choose(place?.name?place:{...p,name:'Map point'})
+if(p)cb.choose(place?.name?place:{...p,name:'Map point'})
 },ScreenSpaceEventType.LEFT_CLICK)
 events.setInputAction(({position:xy}:{position:Cartesian2})=>{
 const p=ground(xy)
@@ -228,33 +218,35 @@ if(performance.now()-lastCamera<100)return
 lastCamera=performance.now();cb.view(view(),false)
 })
 const stopped=camera.moveEnd.addEventListener(()=>cb.view(view(),true))
+const lost=()=>cb.failure()
+scene.canvas.addEventListener('webglcontextlost',lost)
 const failed=scene.renderError.addEventListener((_,error)=>{console.error(error);cb.failure()})
 let last=0,frames=0,start=0
 const stats=scene.postRender.addEventListener(()=>{
 const time=performance.now()
-if(!last){last=time;start=time}
+if(!last||time-last>=500){last=time;start=time;frames=0}
 const frameMs=time-last
 last=time
 if(prefs.quality==='Automatic'){
-automaticSlowFrames=frameMs>28?automaticSlowFrames+1:0
-automaticFastFrames=frameMs>0&&frameMs<18?automaticFastFrames+1:0
-const now=time
-if(automaticSlowFrames>=6&&automaticScale>.85&&now-automaticCooldown>15000){
-automaticScale=.85;automaticDetailScale=.75;automaticCooldown=now;automaticSlowFrames=0;automaticFastFrames=0
-urban.adjust(automaticDetailScale);traffic.adjust(automaticDetailScale);streaming.adjust(.9);resize()
-}else if(automaticFastFrames>=120&&automaticScale<.9&&now-automaticCooldown>30000){
-automaticScale=.9;automaticDetailScale=1;automaticCooldown=now;automaticSlowFrames=0;automaticFastFrames=0
-urban.adjust(automaticDetailScale);traffic.adjust(automaticDetailScale);streaming.adjust(1);resize()
+const step=adaptive.sample(time,frameMs)
+if(step){
+  if(step.scale===requestedScale){
+    urban.adjust(step.detail);traffic.adjust(step.detail);streaming.adjust(step.detail)
+  }else{
+    requestedScale=step.scale;resize()
+  }
 }
 }
 frames++
 if(time-start>=500&&frames>1){
 const ms=(time-start)/(frames-1)
-if(prefs.perf)cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBufferWidth+'×'+scene.drawingBufferHeight+' · Scale '+viewer.resolutionScale.toFixed(2)+(prefs.quality==='Automatic'?' · Auto '+automaticScale:'')+' · '+viewer.entities.values.length+' entities · '+dots.length+' points · '+streaming.status()+' · sim '+traffic.updateDuration().toFixed(2)+' ms/tick')
+if(prefs.perf)cb.stats(Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms · '+scene.drawingBufferWidth+'×'+scene.drawingBufferHeight+' · Scale '+viewer.resolutionScale.toFixed(2)+(prefs.quality==='Automatic'?' · Auto '+requestedScale:'')+' · '+viewer.entities.values.length+' entities · DPR '+window.devicePixelRatio+' · '+streaming.status()+' · sim '+traffic.updateDuration().toFixed(2)+' ms/tick')
 frames=1;start=time
 }
 })
 return {draw,view,go,buildings,traffic,
+retryStream:()=>{buildings.retryStream();streaming.retry()},
+retryStreets:()=>urban.retry(),
 reset:()=>go({...home,mode:view().mode}),
 mode:()=>{
 const current=view()
@@ -271,8 +263,9 @@ const canvas=document.createElement('canvas')
 canvas.width=scene.canvas.width;canvas.height=scene.canvas.height
 const ctx=canvas.getContext('2d')!
 ctx.drawImage(scene.canvas,0,0)
-ctx.fillStyle='#101827';ctx.fillRect(0,canvas.height-23,219,23)
-ctx.fillStyle='white';ctx.font='12px sans-serif';ctx.fillText('© OpenStreetMap contributors',8,canvas.height-7)
+ctx.fillStyle='#101827';ctx.fillRect(0,canvas.height-37,233,37)
+ctx.fillStyle='white';ctx.font='12px sans-serif';ctx.fillText('© OpenStreetMap contributors',8,canvas.height-21)
+ctx.fillText('www.openstreetmap.org/copyright',8,canvas.height-6)
 const a=document.createElement('a');a.href=canvas.toDataURL();a.download='bhubaneswar.png';a.click()
 })
 scene.requestRender()
@@ -280,14 +273,17 @@ scene.requestRender()
 destroy(){
   generation++
   observer.disconnect()
+  window.removeEventListener('resize',resize)
   traffic.destroy()
   streaming.destroy()
   buildings.destroy()
   urban.destroy()
+  scene.canvas.removeEventListener('webglcontextlost',lost)
   events.destroy()
   changed();stopped();stats();failed()
   const canvas=scene.canvas
-  const context=canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')
+  const gl=canvas.getContext('webgl2')
+  const context=gl&&!gl.isContextLost()?gl.getExtension('WEBGL_lose_context'):null
   viewer.destroy()
   releaseEllipsoidBuffers(canvas)
   context?.loseContext()

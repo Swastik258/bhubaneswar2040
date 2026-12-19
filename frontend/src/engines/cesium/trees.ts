@@ -3,6 +3,7 @@ import {
   Cartesian3,
   Color,
   DistanceDisplayCondition,
+  NearFarScalar,
   VerticalOrigin,
   type Viewer,
 } from 'cesium'
@@ -16,8 +17,9 @@ function crown(id: number) {
   const cached = sprites.get(id)
   if (cached) return cached
   const image = document.createElement('canvas')
-  image.width = image.height = 128
+  image.width = image.height = 256
   const c = image.getContext('2d')!
+  c.scale(2,2)
   let seed = 7919 * (id + 2)
   const random = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
@@ -49,11 +51,11 @@ function crown(id: number) {
     const radius = 10 + random() * 9
     const shade = y > 61 ? 0 : y > 39 ? 1 : 2
     disk(x, y, radius, palette[shade])
-    for (let j = 0; j < 18; j++)
+    for (let j = 0; j < 30; j++)
       disk(
         x + (random() - 0.43) * radius * 1.55,
         y + (random() - 0.7) * radius * 1.5,
-        2 + random() * 4,
+        1 + random() * 3.5,
         palette[shade + (random() > 0.75 ? 2 : 1)],
       )
   }
@@ -86,6 +88,7 @@ export function landscape(
               height: size,
               verticalOrigin: VerticalOrigin.BOTTOM,
               distanceDisplayCondition: limit,
+              translucencyByDistance: new NearFarScalar(maximumDistance * .72, 1, maximumDistance, 0),
             })
             .setImage('canopy-' + seed, image)
         }
@@ -107,7 +110,11 @@ export function landscape(
     },
     adjust(scale: number) {
       const current = new DistanceDisplayCondition(0, maximumDistance * Math.max(0.5, Math.min(1, scale)))
-      for (let i = 0; i < collection.length; i++) collection.get(i).distanceDisplayCondition = current
+      const fade = new NearFarScalar(current.far * .72, 1, current.far, 0)
+      for (let i = 0; i < collection.length; i++) {
+        collection.get(i).distanceDisplayCondition = current
+        collection.get(i).translucencyByDistance = fade
+      }
       scene.requestRender()
     },
     destroy() {

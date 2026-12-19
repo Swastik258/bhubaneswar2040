@@ -18,7 +18,7 @@ export type Place=z.infer<typeof place>
 export const times=['Morning','Afternoon','Golden Hour','Evening','Night'] as const
 const visualSchema=z.object({
  city:z.boolean().default(false), materials:z.boolean().default(true), windows:z.boolean().default(true),
- roofs:z.boolean().default(true),variation:z.boolean().default(false),shadows:z.boolean().default(true),
+ roofs:z.boolean().default(true),variation:z.boolean().default(false),shadows:z.boolean().default(false),
  lighting:z.enum(times).default('Golden Hour'),intensity:z.number().min(.5).max(1.4).default(1),
  landscaping:z.boolean().default(true),muted:z.boolean().default(false),markers:z.boolean().default(false)
 })
@@ -27,8 +27,8 @@ export const visualDefaults=()=>visualSchema.parse({})
 const project=z.object({traffic:trafficSchema.default(trafficDefaults),visual:visualSchema.default(visualDefaults),id:z.string(),name:title,description:z.string(),year:z.number().int().min(2026).max(2050),created:z.string(),saved:z.string(),camera:view.nullable(),bookmarks:bookmark.array(),recent:place.array(),layers:layerSet})
 export type Project=z.infer<typeof project>
 export type Details=Pick<Project,'name'|'description'|'year'>
-const settings=z.object({theme:z.enum(['Dark','Light','System']),quality:z.enum(['Automatic','Performance','Low','Medium','High','Native']),units:z.enum(['km','m']),left:z.boolean(),right:z.boolean(),perf:z.boolean(),home:view})
+const settings=z.object({guideSeen:z.boolean().default(false),theme:z.enum(['Dark','Light','System']),quality:z.enum(['Automatic','Performance','Low','Medium','High','Native']),units:z.enum(['km','m']),left:z.boolean(),right:z.boolean(),perf:z.boolean(),home:view})
 export type Settings=z.infer<typeof settings>
-export const initial:Settings={theme:'Dark',quality:'Automatic',units:'km',left:true,right:true,perf:false,home}
+export const initial:Settings={guideSeen:false,theme:'Dark',quality:'Medium',units:'km',left:true,right:true,perf:false,home}
 export const schema=z.object({version:z.literal(1),projects:project.array(),settings})
 export type Data=z.infer<typeof schema>

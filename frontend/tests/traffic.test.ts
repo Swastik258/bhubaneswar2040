@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest'
 import {network,successors,distance} from '@/features/traffic/network'
-import {TrafficFlow,followingSpeed} from '@/features/traffic/simulation'
+import {TrafficFlow,followingSpeed,interpolate} from '@/features/traffic/simulation'
 import {streets,framing,degrees,project} from '@/features/buildings/streets'
 import {trafficDefaults,densities,kinds,type Traffic} from '@/types/traffic'
 import {parseBuildings} from '@/features/buildings/patia'
@@ -61,6 +61,20 @@ it('steps independently of display frame rate and supports pause, resume and res
  a.paused=true;a.advance(.5);expect(a.time).toBeCloseTo(2)
  a.paused=false;a.options.speed=2;a.advance(.5);expect(a.time).toBeCloseTo(3)
  a.reset();expect(a.cars.map(c=>c.point)).toEqual(start)
+})
+it('interpolates on a fixed step and never relocates a tracked vehicle at route end',()=>{
+ const f=create('Quiet'), car=f.cars[0]
+ f.tracked=car
+ const path=car.route
+ f.advance(.05)
+ const point:[number,number]=[0,0]
+ interpolate(car,f.fraction,point)
+ expect(point[0]).toBeCloseTo((car.previousPoint[0]+car.point[0])/2,6)
+ expect(point[1]).toBeCloseTo((car.previousPoint[1]+car.point[1])/2,6)
+ car.end=car.s
+ for(let i=0;i<200;i++)f.advance(.1)
+ expect(car.route).toBe(path)
+ expect(car.s).toBeCloseTo(car.end)
 })
 it('limits speed behind slower traffic and brakes to a stop',()=>{
  expect(followingSpeed(1,0,2)).toBe(0)

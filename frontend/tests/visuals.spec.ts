@@ -35,6 +35,8 @@ test('City materials, selection restoration, orbit, immersive layout and viewer 
   await expect(page.locator('.map')).toHaveAttribute('data-urban', 'off')
   await expect(page.locator('.map')).toHaveAttribute('data-tiles', 'ready')
   await button('City View visualization').click()
+  await expect(page.locator('.map')).toHaveAttribute('data-renderer','streamed')
+  await expect(page.locator('.map')).toHaveAttribute('data-urban','ready')
   const region = { x: 922, y: 484, width: 36, height: 32 }
   const sample = () => page.screenshot({ clip: region })
   await expect(page.locator('.visualNote')).toBeVisible()

@@ -94,8 +94,7 @@ export function AppearanceSettings({ level, ...props }: Options & { level: Setti
         </label>
       ))}
       <small>
-        City materials require Medium, High or Automatic. Daylight shadows require Medium or High. Height
-        variation affects fallback visuals only.
+        Daylight shadows are available on Balanced, High and Native. Changing facade details or height variation switches to local geometry.
       </small>
     </section>
   )

@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test'
+import {expect,test} from './city'
 const button=(page:import('@playwright/test').Page,name:string)=>page.getByRole('button',{name,exact:true})
 test('live traffic controls, vehicle inspection, following and category visibility',async({page})=>{
  const errors:string[]=[]
@@ -16,7 +16,12 @@ test('live traffic controls, vehicle inspection, following and category visibili
  await page.getByLabel('Simulation speed').selectOption('2')
  await page.getByRole('button',{name:'Pause traffic'}).click()
  await expect(page.getByRole('button',{name:'Play traffic'})).toBeVisible()
+ const clock=page.getByTestId('traffic-clock')
+ const paused=await clock.textContent()
+ await page.waitForTimeout(1100)
+ expect(await clock.textContent()).toBe(paused)
  await page.getByRole('button',{name:'Play traffic'}).click()
+ await expect.poll(()=>clock.textContent()).not.toBe(paused)
  await expect(page.getByRole('button',{name:'Pause traffic'})).toBeVisible()
  await page.getByLabel('Bicycle',{exact:true}).uncheck()
  await expect(page.getByTestId('fleet-count')).toHaveText('20')

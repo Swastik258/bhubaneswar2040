@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate hierarchical Cesium 3D Tiles for the bundled Patia dataset.
 
-This script is offline and uses only the Python standard library. It validates
+This script is offline and uses Python, Node and the installed Cesium triangulator. It validates
 the existing source snapshots, removes duplicate building IDs, and emits
 tile-local batched 3D Mesh (B3DM) content with stable feature metadata.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -153,7 +154,7 @@ def png_chunk(kind: bytes, data: bytes) -> bytes:
 
 
 def facade_png() -> bytes:
-    width, height = 64, 128
+    width, height = 128, 256
     pixels = bytearray(width * height * 4)
     for y in range(height):
         for x in range(width):
@@ -163,14 +164,14 @@ def facade_png() -> bytes:
             )
 
     def rect(x0: int, y0: int, x1: int, y1: int, color: tuple[int, int, int]) -> None:
-        for y in range(y0, y1):
-            for x in range(x0, x1):
+        for y in range(2*y0, 2*y1):
+            for x in range(2*x0, 2*x1):
                 offset = (y * width + x) * 4
                 pixels[offset:offset + 3] = bytes(color)
 
     for y0 in (0, 64):
-        rect(0, y0, width, y0 + 2, (160, 153, 142))
-        rect(0, y0 + 61, width, y0 + 64, (164, 157, 145))
+        rect(0, y0, 64, y0 + 2, (160, 153, 142))
+        rect(0, y0 + 61, 64, y0 + 64, (164, 157, 145))
         rect(0, y0, 2, y0 + 64, (180, 172, 158))
         rect(62, y0, 64, y0 + 64, (180, 172, 158))
 
@@ -195,6 +196,13 @@ def facade_png() -> bytes:
     rect(29, 82, 31, 124, (179, 150, 112))
     rect(24, 72, 40, 77, (239, 226, 200))
     rect(4, 117, 60, 121, (235, 222, 195))
+
+    # Transoms, a recessed sill and a slim pull on the door.
+    rect(17, 22, 47, 24, (209, 212, 201))
+    rect(14, 54, 50, 56, (140, 132, 118))
+    rect(7, 89, 23, 90, (222, 216, 201))
+    rect(41, 89, 57, 90, (222, 216, 201))
+    rect(35, 99, 36, 109, (231, 208, 145))
 
     raw = b"".join(b"\0" + pixels[y * width * 4:(y + 1) * width * 4] for y in range(height))
     header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
@@ -227,6 +235,16 @@ def building_color(building: dict) -> tuple[float, float, float]:
     return tuple(int(color[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
+def triangulate(buildings: list[dict]) -> None:
+    # Use the same locked earcut implementation as Cesium, in one offline batch.
+    polygons = [[ring[:-1] for ring in part] for b in buildings for part in b["parts"]]
+    result = subprocess.run(["node", str(ROOT / "scripts" / "roofs.mjs")],
+                            input=json.dumps(polygons), text=True, capture_output=True, check=True)
+    triangles = iter(json.loads(result.stdout))
+    for building in buildings:
+        building["triangles"] = [next(triangles) for _ in building["parts"]]
+
+
 def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
     wall_positions: list[float] = []
     wall_normals: list[float] = []
@@ -242,8 +260,15 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
         color = building_color(building)
         roof_base = (0.53, 0.54, 0.53) if building.get("roof", "").lower() in ("metal", "tin", "steel", "corrugated_metal", "zinc") else (0.77, 0.73, 0.67)
         roof_color = tuple(min(1.0, base + tint * 0.22) for base, tint in zip(roof_base, color))
-        for part in building["parts"]:
-            outer = part[0]
+        for part, triangles in zip(building["parts"], building["triangles"]):
+            roof = [local_xyz(lon, lat, lon0, lat0, building["height"]) for r in part for lon, lat in r[:-1]]
+            for index in triangles:
+                roof_positions.extend(roof[index])
+                roof_normals.extend((0.0, 1.0, 0.0))
+                roof_uvs.extend((0.0, 0.0))
+                roof_colors.extend(roof_color)
+                roof_batch_ids.append(batch_id)
+        for outer, inside in [(r, i > 0) for part in building["parts"] for i, r in enumerate(part)]:
             if len(outer) < 4:
                 continue
             ring = outer[:-1]
@@ -266,10 +291,9 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
                 a, b = base[i], base[j]
                 dx, dz = b[0] - a[0], b[2] - a[2]
                 edge_length = edge_lengths[i] or 1.0
-                direction = 1.0 if signed_area > 0 else -1.0
+                direction = 1.0 if (signed_area > 0) != inside else -1.0
                 normal = (-dz / edge_length * direction, 0.0, dx / edge_length * direction)
-                u0 = sum(edge_lengths[:i]) / 3.25
-                u1 = (sum(edge_lengths[:i]) + edge_length) / 3.25
+                u0, u1 = (0.0, max(1, round(edge_length / 3.25))) if edge_length >= 1.9 else (0.01, 0.03)
                 for floor in range(floor_count):
                     low = floor / floor_count
                     high = (floor + 1) / floor_count
@@ -279,7 +303,9 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
                         tuple(base[j][k] + (top[j][k] - base[j][k]) * high for k in range(3)),
                         tuple(base[i][k] + (top[i][k] - base[i][k]) * high for k in range(3)),
                     )
-                    v0, v1 = (0.51, 0.99) if floor == 0 else (0.01, 0.49)
+                    # glTF textures have their origin at the top left.
+                    entrance = floor == 0 and edge_length >= 2.5 and not inside
+                    v0, v1 = (0.995, 0.505) if entrance else (0.495, 0.005)
                     for index, uv in ((0, (u0, v0)), (1, (u1, v0)), (2, (u1, v1)),
                                       (0, (u0, v0)), (2, (u1, v1)), (3, (u0, v1))):
                         wall_positions.extend(corners[index])
@@ -287,15 +313,6 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
                         wall_uvs.extend(uv)
                         wall_colors.extend(color)
                         wall_batch_ids.append(batch_id)
-
-            # Roof fans retain the original building feature ID and height.
-            for i in range(1, len(top) - 1):
-                for point in (top[0], top[i], top[i + 1]):
-                    roof_positions.extend(point)
-                    roof_normals.extend((0.0, 1.0, 0.0))
-                    roof_uvs.extend((0.0, 0.0))
-                    roof_colors.extend(roof_color)
-                    roof_batch_ids.append(batch_id)
 
     bin_bytes = bytearray()
     buffer_views: list[dict] = []
@@ -386,6 +403,7 @@ def make_b3dm(buildings: list[dict], lon0: float, lat0: float) -> bytes:
         "heightSource": [b["heightSource"] for b in buildings],
         "roof": [b["roof"] for b in buildings],
     }, separators=(",", ":")).encode("utf-8"))
+    batch_table += b" " * (-(28 + len(feature) + len(batch_table)) % 8)
     byte_length = 28 + len(feature) + len(batch_table) + len(glb)
     header = struct.pack("<4sIIIIII", b"b3dm", 1, byte_length, len(feature), 0, len(batch_table), 0)
     return header + feature + batch_table + glb
@@ -419,6 +437,7 @@ def main() -> int:
     if not buildings:
         print("No valid Patia building footprints found", file=sys.stderr)
         return 1
+    triangulate(buildings)
     OUT.mkdir(parents=True, exist_ok=True)
     grid: dict[tuple[int, int], list[dict]] = {}
     for building in buildings:
@@ -435,7 +454,7 @@ def main() -> int:
         bounds = region(group)
         tiles.append({
             "boundingVolume": {"region": bounds},
-            "geometricError": 24,
+            "geometricError": 0,
             "content": {"uri": content.name},
             "transform": matrix(lon0, lat0),
         })

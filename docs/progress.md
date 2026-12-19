@@ -1,4 +1,44 @@
-# Phase 1 progress
+# Bhubaneswar 2040 progress
+
+## MVP release candidate · 20 December 2026
+
+The existing development branch was checkpointed locally as `3ef8a0c` before release work. The separate Patia prototype and Python bytecode cache remained outside the change. No remote push, merge or AWS change was performed.
+
+### What changed
+
+- The default browser-resolution flag ignored device pixels and the old presets reduced scale even on capable displays. Balanced now starts at native resolution with a safety cap. Automatic reduces scene detail first, responds to averaged slow frames and restores resolution. The 1.5 DPR browser check verifies physical buffers. See [architecture](architecture.md).
+- The exporter wrapped windows around corners, inverted the entrance texture and used roof fans that covered courtyard rings. The rebuilt 13 tiles use upright, edge-fitted bays, a larger mipmapped atlas, roof triangulation and all 623 original IDs. The test compares batch IDs, names, heights and sources against the checked-in footprints. The mapped names include Big Bazaar and Mechanical Food Court. No business occupancy or opening status was inferred.
+- Tile requests now have an in-flight guard and abortable metadata fetch. Dropping out of City View releases content. Move-end trimming evicts unused tiles. Static fallback, edited local materials and streaming are exclusive. Selection works above the horizon and within immersive view. Failures expose independent retries for tiles, street rendering, buildings and vehicles.
+- Switched costly tree placement to a worker, pooled traffic buckets, removed repeated neighbourhood sets and added interpolated driving and camera tracking. Selected cars stay on their route rather than respawning under the camera. A separate vehicle budget caps the density preset. The fleet is illustrative.
+- Added the early-access introduction and screenshots, a dismissible getting-started panel, source downloads, graphics descriptions, WebGL recovery guidance, accessible drawer dismissal and clearer disabled features. No feedback address was configured.
+
+### Verification
+
+The first clean install hit a locked Lightning CSS binary. The active Vite process for this project was stopped, `npm ci --prefer-offline --no-audit --no-fund` installed 284 packages with the existing lock, and the local dev server was restored. npm reported deprecated ESLint 9 and a blocked esbuild postinstall. Neither required a policy override.
+
+An initial partial browser run lost the layer panel during a reopen. The regression now uses keyboard activation for that panel, checks the saved camera and 55% opacity on every reopen, polls real WebGL context loss and retains the weak-reference collection tests. Production assets use Vite hashes and Cesium version queries, so failure intercepts cover both development and production URLs. The first full development pass had 13 passes and three failures. The duplicate heading matcher, B3DM version query and automatic quality pressure response were corrected. All three passed on rerun. The ten development opens sampled 55.1, 51.7, 53.0, 52.7, 55.0, 57.0, 53.8, 54.2, 54.4 and 54.6 MiB after collection.
+
+Production image checks recorded 313 successful distinct live street tile paths, 24 worker resources, one open canvas, zero sampled WebGL errors and no page or console errors. The local verification script compares all 389 Cesium resources, 21 public assets and three source datasets byte for byte and checks expected file headers and application bundles. See [release checklist](mvp-release-checklist.md), [benchmarks](performance-benchmarks.md) and [Amplify instructions](amplify-deployment.md).
+
+### Screenshot review
+
+| Area | Before | Production candidate |
+| --- | --- | --- |
+| Entry | [Dashboard](screenshots/dashboard.png) | [Landing and projects](screenshots/mvp/landing.png) |
+| Map | [Workspace](screenshots/workspace.png) | [Bhubaneswar and guide](screenshots/mvp/overview.png) · [2D](screenshots/mvp/2d.png) |
+| Patia | [City](screenshots/phase-2-4/streamed-city.png) | [Buildings and streets](screenshots/mvp/patia.png) |
+| Street detail | [Earlier street](screenshots/phase-2-4/streamed-street-level.png) | [Street](screenshots/mvp/street.png) · [Close-up](screenshots/mvp/close-up.png) |
+| Selection | [Earlier selection](screenshots/phase-2-4/streamed-building-selection.png) | [Highlighted building](screenshots/mvp/selection.png) · [Vehicle follow](screenshots/mvp/traffic.png) |
+
+Also inspected [graphics](screenshots/mvp/graphics.png), [sources](screenshots/mvp/sources.png) and [tablet drawer](screenshots/mvp/responsive.png). Captures show rendered geometry, facade and ground textures, selection highlights, controls and map credits. Imagery captured at different times can differ. Exact road widths, business occupancy, building heights and tree locations are unverified.
+
+---
+
+## Historical evidence
+
+The following notes record earlier builds and are retained for comparison. The release candidate above supersedes their scope, graphics and completion statements.
+
+## Phase 1 progress
 
 ## Implemented
 
@@ -128,8 +168,7 @@ now requests GPU-backed D3D11, with SwiftShader retained on other platforms.
 Assertions were not changed. The 10-cycle reopen test confirmed a lost WebGL
 context and removed canvas after each close. Post-GC heap rose from 52.3 MiB
 to 57.6 MiB over ten cycles, so gradual heap retention remains visible and is
-not declared resolved. A production 10-minute navigation/traffic soak is in
-progress. Do not expand geographic coverage or replace the static fallback.
+not declared resolved. A longer run is documented in the MVP benchmark report.
 
 ## Remaining limitations and Phase 2 readiness
 

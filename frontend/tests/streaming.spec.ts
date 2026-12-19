@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test'
+import {expect,test} from './city'
 
 test('streams Patia tiles and selects stable building features',async({page})=>{
  test.setTimeout(180000)
@@ -68,12 +68,17 @@ test('streams Patia tiles and selects stable building features',async({page})=>{
  }
  expect(ids.size).toBe(623)
  await expect.poll(async()=>Number(await map.getAttribute('data-tile-features'))).toBeGreaterThan(0)
- await page.screenshot({path:'../docs/screenshots/phase-2-4/streamed-city.png'})
+ await expect(page.locator('.map')).toHaveAttribute('data-urban','ready')
+ await expect(page.getByTestId('height')).toHaveText('0.11 km')
+ await expect(page.getByRole('button',{name:'Restore layout'})).toBeVisible()
+ await page.screenshot({path:test.info().outputPath('streamed-city.png')})
 
  const canvas=page.locator('.canvasHost canvas')
  await canvas.click({position:{x:960,y:620}})
  await expect(page.locator('.selected')).toContainText(/way\/\d+|relation\/\d+/,{timeout:20000})
- await page.screenshot({path:'../docs/screenshots/phase-2-4/streamed-building-selection.png'})
+ await expect(page.locator('.selected')).toContainText('Estimated')
+ await expect(page.locator('.selected a')).toHaveAttribute('href',/openstreetmap.org\/(way|relation)\/\d+/)
+ await page.screenshot({path:test.info().outputPath('streamed-building-selection.png')})
  await page.getByRole('button',{name:'Clear selection',exact:true}).click()
  await expect(page.locator('.selected')).toHaveCount(0)
  await page.getByRole('button',{name:'Map Layers',exact:true}).click()
@@ -86,8 +91,8 @@ test('streams Patia tiles and selects stable building features',async({page})=>{
  await page.getByLabel('3D Buildings opacity').fill('100')
  await page.getByRole('button',{name:'City View',exact:true}).click()
  await page.getByLabel('Camera preset').selectOption({label:'Street Perspective'})
- await page.waitForTimeout(2000)
- await page.screenshot({path:'../docs/screenshots/phase-2-4/streamed-street-level.png'})
+ await expect(page.getByTestId('height')).toHaveText('4.4 m')
+ await page.screenshot({path:test.info().outputPath('streamed-street-level.png')})
 
  await page.getByRole('button',{name:'Measure distance',exact:true}).click()
  await canvas.click({position:{x:720,y:430}})
@@ -101,7 +106,7 @@ test('streams Patia tiles and selects stable building features',async({page})=>{
  await page.getByRole('button',{name:'Explore Patia in 3D',exact:true}).click()
  await expect(map).toHaveAttribute('data-renderer','streamed',{timeout:60000})
  await expect(page.locator('.perf')).toContainText(/\d+ FPS/, {timeout:30000})
- await page.screenshot({path:'../docs/screenshots/phase-2-4/performance-diagnostics.png'})
+ await page.screenshot({path:test.info().outputPath('performance-diagnostics.png')})
  expect(errors).toEqual([])
 })
 
@@ -111,11 +116,16 @@ test('falls back to static buildings if the tileset manifest fails',async({page}
  await page.goto('/workspace/demo')
  await page.getByRole('button',{name:'Explore Patia in 3D',exact:true}).click()
  await expect(page.locator('.map')).toHaveAttribute('data-renderer','static')
- await page.waitForTimeout(1000)
+ await expect(page.getByRole('button',{name:'Retry 3D Tiles'})).toBeVisible()
+ await expect(page.getByTestId('height')).toHaveText('0.11 km')
  const restore=page.getByRole('button',{name:'Restore layout',exact:true})
  if(await restore.isVisible()) await restore.click()
  await expect(page.getByText(/623 buildings loaded/)).toBeVisible()
- await page.screenshot({path:'../docs/screenshots/phase-2-4/static-fallback.png'})
+ await page.screenshot({path:test.info().outputPath('static-fallback.png')})
+ await page.unroute('**/tiles/patia/tileset.json')
+ await page.getByRole('button',{name:'Retry 3D Tiles'}).click()
+ await expect(page.locator('.map')).toHaveAttribute('data-renderer','streamed')
+ await expect(page.getByRole('button',{name:'Retry 3D Tiles'})).toHaveCount(0)
 })
 
 test('automatic quality reduces resolution under sustained frame pressure',async({page})=>{

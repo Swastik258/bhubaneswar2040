@@ -1,4 +1,5 @@
 import {Cesium3DTileFeature,Cesium3DTileset,Color,SceneMode,ShadowMode,type Cesium3DTile,type Viewer} from 'cesium'
+import {presets} from '@/features/buildings/resolution'
 import type {Settings} from '@/types/model'
 
 export type TileStreamState='loading'|'active'|'inactive'|'ready'|'progress'|'error'
@@ -22,19 +23,18 @@ export function tileStream(
   let selectedId:string|undefined
   let opacity=1
   const loaded=new Set<Cesium3DTile>()
-  const tileFeatures=new Map<Cesium3DTile,number>()
-  const tileTriangles=new Map<Cesium3DTile,number>()
   const features=new Map<string,Cesium3DTileFeature>()
   const removeListeners:Array<()=>void>=[]
-  const limits={Performance:{sse:12,memory:96},Low:{sse:12,memory:96},Medium:{sse:8,memory:192},High:{sse:6,memory:384},Native:{sse:6,memory:384},Automatic:{sse:8,memory:192}}
+  const limit=presets[level]
+  let pending=false
+  let controller:AbortController|undefined
   let detailScale=1
 
   function configure() {
     if (!tileset) return
-    const limit=limits[level]
     tileset.maximumScreenSpaceError=Math.round(limit.sse/detailScale)
-    tileset.cacheBytes=limit.memory*1024*1024
-    tileset.maximumCacheOverflowBytes=Math.round(limit.memory*1024*1024*.5)
+    tileset.cacheBytes=limit.cache*1024*1024
+    tileset.maximumCacheOverflowBytes=Math.round(limit.cache*1024*1024*.5)
     tileset.dynamicScreenSpaceError=true
     tileset.dynamicScreenSpaceErrorDensity=.002
     tileset.dynamicScreenSpaceErrorFactor=4
@@ -62,8 +62,6 @@ export function tileStream(
   function removeTileset() {
     for(const remove of removeListeners.splice(0)) remove()
     loaded.clear()
-    tileFeatures.clear()
-    tileTriangles.clear()
     features.clear()
     activeTiles=0
     activeFeatures=0
@@ -84,12 +82,14 @@ export function tileStream(
   }
 
   async function load() {
-    if(tileset||disposed||failed)return
+    if(tileset||disposed||failed||pending)return
+    pending=true
+    controller=new AbortController()
     const token=++generation
     report('loading',0,0,0)
     let created:Cesium3DTileset|undefined
     try {
-      const metadata=await fetch('/tiles/patia/metadata.json').then(response=>{
+      const metadata=await fetch('/tiles/patia/metadata.json',{signal:controller.signal}).then(response=>{
         if(!response.ok) throw Error(`Tile metadata request failed (${response.status})`)
         return response.json() as Promise<{featureCount?:number}>
       })
@@ -98,9 +98,9 @@ export function tileStream(
       if(featureCount!==623) throw Error(`Expected 623 building features; found ${featureCount}`)
       created=await Cesium3DTileset.fromUrl('/tiles/patia/tileset.json',{
         show:false,
-        maximumScreenSpaceError:limits[level].sse,
-        cacheBytes:limits[level].memory*1024*1024,
-        maximumCacheOverflowBytes:limits[level].memory*1024*1024*.5,
+        maximumScreenSpaceError:limit.sse,
+        cacheBytes:limit.cache*1024*1024,
+        maximumCacheOverflowBytes:limit.cache*1024*1024*.5,
         shadows:ShadowMode.CAST_ONLY,
         dynamicScreenSpaceError:true,
         dynamicScreenSpaceErrorDensity:.002,
@@ -108,6 +108,8 @@ export function tileStream(
         dynamicScreenSpaceErrorHeightFalloff:.25,
         cullRequestsWhileMoving:true,
         cullRequestsWhileMovingMultiplier:60,
+        foveatedScreenSpaceError:true,
+        foveatedTimeDelay:.15,
         preloadWhenHidden:false,
         skipLevelOfDetail:false,
       })
@@ -117,23 +119,24 @@ export function tileStream(
       }
       tileset=created
       configure()
+      removeListeners.push(viewer.camera.moveEnd.addEventListener(()=>{
+        if(!tileset||!enabled)return
+        tileset.trimLoadedTiles()
+        scene.requestRender()
+      }))
       removeListeners.push(tileset.tileLoad.addEventListener((tile:Cesium3DTile)=>{
         if(disposed||!tileset)return
+        if(loaded.has(tile))return
         loaded.add(tile)
-        tileFeatures.set(tile,tile.content.featuresLength)
-        tileTriangles.set(tile,tile.content.trianglesLength)
-        activeTiles=loaded.size
-        activeFeatures=Array.from(tileFeatures.values()).reduce((sum,count)=>sum+count,0)
-        activeTriangles=Array.from(tileTriangles.values()).reduce((sum,count)=>sum+count,0)
+        activeFeatures+=tile.content.featuresLength
+        activeTriangles+=tile.content.trianglesLength
         applyTile(tile)
         report('progress',activeTiles,activeFeatures,activeTriangles)
       }))
       removeListeners.push(tileset.tileUnload.addEventListener((tile:Cesium3DTile)=>{
-        loaded.delete(tile)
-        tileFeatures.delete(tile)
-        tileTriangles.delete(tile)
-        activeFeatures=Array.from(tileFeatures.values()).reduce((sum,count)=>sum+count,0)
-        activeTriangles=Array.from(tileTriangles.values()).reduce((sum,count)=>sum+count,0)
+        if(!loaded.delete(tile))return
+        activeFeatures-=tile.content.featuresLength
+        activeTriangles-=tile.content.trianglesLength
         for(let i=0;i<tile.content.featuresLength;i++){
           const feature=tile.content.getFeature(i)
           const id=feature.getProperty('id')
@@ -143,7 +146,7 @@ export function tileStream(
         if(!disposed) report('progress',activeTiles,activeFeatures,activeTriangles)
       }))
       removeListeners.push(tileset.tileFailed.addEventListener((event:{url:string,message:string})=>{
-        fail(`Tile load failed: ${event.message} (${event.url})`)
+        queueMicrotask(()=>{if(token===generation)fail(`Tile load failed: ${event.message} (${event.url})`)})
       }))
       const complete=()=>{
         if(disposed||!enabled||failed)return
@@ -160,17 +163,24 @@ export function tileStream(
       if(disposed||token!==generation)return
       console.warn('Patia 3D Tiles unavailable; using the static fallback',error)
       fail(error instanceof Error?error.message:String(error))
+    } finally {
+      if(token===generation)pending=false
     }
   }
 
   function update(next:boolean) {
     const wasEnabled=enabled
     enabled=next&&scene.mode===SceneMode.SCENE3D
-    if(!enabled&&!tileset&&wasEnabled)++generation
+    if(!enabled&&wasEnabled){
+      ++generation
+      controller?.abort()
+      pending=false
+      removeTileset()
+      report('inactive',0,0,0)
+    }
     if(enabled&&!wasEnabled&&failed)failed=false
     if(enabled)void load()
     if(tileset)tileset.show=enabled
-    if(tileset&&wasEnabled!==enabled) report(enabled?'active':'inactive',activeTiles,activeFeatures,activeTriangles)
     scene.requestRender()
   }
 
@@ -210,13 +220,16 @@ export function tileStream(
 
   function destroy() {
     disposed=true
+    controller?.abort()
     ++generation
     removeTileset()
   }
 
   function status() {
-    return `${activeTiles} loaded tiles · ${activeFeatures}/${featureCount} loaded features · ${activeTriangles} loaded triangles · cache ${limits[level].memory} MB`
+    return `${activeTiles} loaded tiles · ${activeFeatures}/${featureCount} loaded features · ${activeTriangles} loaded triangles · cache ${limit.cache} MB`
   }
 
-  return {update,destroy,adjust,select,pick,setOpacity,status}
+  return {update,destroy,adjust,select,pick,setOpacity,status,retry(){
+    if(enabled&&failed){failed=false;void load()}
+  }}
 }

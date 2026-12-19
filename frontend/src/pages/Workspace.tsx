@@ -3,6 +3,7 @@ import {Link,Navigate,useParams} from 'react-router-dom'
 import {Save,PanelRightOpen,PanelRightClose,Maximize,Minimize,Globe2,Check,Menu,ChevronDown,MapPinned} from 'lucide-react'
 import {Brand,Tools,Icon,Actions,Modal} from '@/components/layout/Common'
 
+import {QuickStart} from '@/components/workspace/QuickStart'
 import {Timeline} from '@/components/workspace/Timeline'
 import {Controls} from '@/components/map/Controls'
 import {Explorer,type Panel} from '@/components/workspace/Explorer'
@@ -53,6 +54,7 @@ const toggleLeft=()=>small?show(left?null:'left'):configure({left:!left})
 const toggleRight=()=>small?show(right?null:'right'):configure({right:!right})
 function open(which:Panel){
 if(which!=='Live City')engine.current?.traffic.clear()
+if(which==='Live City'){inspect(null);select(null)}
 setPanel(which);widen(false)
 
 if(small)show('right');else if(!right)configure({right:true})
@@ -76,7 +78,7 @@ const {live,orbit,status,engine,failed,ready,tiles,stats,renderer}=useMap(contai
 view:(v,done)=>{if(v.mode==='2D'&&building)inspect(null);setCam(v);if(done){const last=usePlanner.getState().projects.find(item=>item.id===p.id)?.camera
 if(!last||last.mode!==v.mode||(['lat','lon','height','heading','pitch','roll'] as const).some(k=>Math.abs(last[k]-v[k])>1e-6))patch({camera:v})}},cursor:setCursor,
 vehicle:()=>{inspect(null);select(null);immerse(false);open('Live City')},
-building:b=>{select(null);inspect(b);open('City View')},
+building:b=>{immerse(false);select(null);inspect(b);open('City View')},
 choose:point=>{if(measuring)setPoints(list=>[...list,point]);else choose(point)}
 })
 const options={v:visual,change:(changes:Partial<Visual>)=>{
@@ -129,6 +131,12 @@ useEffect(()=>{if(saved){const timer=setTimeout(()=>mark(false),1800);return()=>
 const fullProps={full,toggle:fullscreen}
 
 const expandedMap=wide&&typeof status==='number'&&!immersive
+useEffect(()=>{
+  if(!drawer)return
+  const close=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!modal)show(null)}
+  window.addEventListener('keydown',close)
+  return()=>window.removeEventListener('keydown',close)
+},[drawer,modal])
 return <div className={immersive?'workspace immersive':expandedMap?'workspace wideMap':'workspace'} ref={root}>
 <header className="top flex items-center">
 {small&&<Icon label="Explorer menu" icon={Menu} onClick={()=>{widen(false);toggleLeft()}}/>}<Brand/>
@@ -139,22 +147,25 @@ return <div className={immersive?'workspace immersive':expandedMap?'workspace wi
 <div className="body">
 {small&&drawer&&<button aria-label="Close drawer" className="scrim" onClick={()=>show(null)}/>}
 {(!small||left)&&<Explorer open={left} active={panel} project={p} pick={open} toggle={toggleLeft}/>}
-<div className="middle"><main className={'map '+(measuring?'drawing':'')} data-ready={ready} data-tiles={tiles} data-mode={cam.mode} data-renderer={renderer.mode} data-loaded-tiles={renderer.tiles} data-tile-features={renderer.features} data-tile-triangles={renderer.triangles}>
+<div className="middle"><main className={'map '+(measuring?'drawing':'')} data-ready={ready} data-tiles={tiles} data-mode={cam.mode} data-vehicles={live.active} data-renderer={renderer.mode} data-loaded-tiles={renderer.tiles} data-tile-features={renderer.features} data-tile-triangles={renderer.triangles}>
 <div ref={container} className="canvasHost"/>
 <SearchBox project={p} choose={l=>choose(l,true)}/>
 {!right&&<Icon label="Show information panel" className="panelToggle" icon={PanelRightOpen} onClick={toggleRight}/>}
-{(expandedMap||!left||immersive)&&<button className="liveChip" aria-label={live.following?'Stop following':(!left&&live.selected)?'Follow Vehicle':'Live City controls'} onClick={()=>{if(live.following){engine.current?.traffic.follow();return}immerse(false);open('Live City')}}>{live.following||(!left&&live.selected)?<LocateFixed size={15}/>:<Car size={15}/>} {live.following?'Stop following':(!left&&live.selected)?'Follow Vehicle':<>Live City {live.active>0&&<b>{live.active}</b>}</>}</button>}
+{(expandedMap||!left||immersive)&&<button className="liveChip" aria-label={live.following?'Stop following':(!left&&live.selected)?'Follow Vehicle':'Live City controls'} onClick={()=>{if(live.following){engine.current?.traffic.follow();return}if(!left&&live.selected)engine.current?.traffic.follow();immerse(false);open('Live City')}}>{live.following||(!left&&live.selected)?<LocateFixed size={15}/>:<Car size={15}/>} {live.following?'Stop following':(!left&&live.selected)?'Follow Vehicle':<>Live City {live.active>0&&<b>{live.active}</b>}</>}</button>}
 <VisualToolbar {...options} immersive={immersive} toggle={()=>immerse(!immersive)} fly={explore} selected={!!building} engine={engine} orbit={orbit} ready={ready}/>
 <Controls map={engine} cam={cam} tool={measuring?tool:null} select={draw} save={()=>save(false)} layers={()=>open('Map Layers')} reset={reset} {...fullProps}/>
-{failed?<div className="notice" role="alert">Cesium could not render. Check WebGL 2 support. <button onClick={()=>location.reload()}>Retry</button></div>:!ready?<div className="notice">Starting Cesium…</div>:p.layers.base.visible&&(!visual.city||visual.muted)&&tiles!=='ready'&&<div className="notice">{tiles==='loading'?'Loading street tiles…':<>Some map tiles failed to load. <button onClick={()=>engine.current?.retry()}>Retry</button></>}</div>}
+{failed?<div className="notice" role="alert">Cesium could not render. Enable WebGL 2 and hardware acceleration, then try again. <button onClick={()=>location.reload()}>Retry</button></div>:!ready?<div role="status" className="notice">Starting Cesium…</div>:p.layers.base.visible&&(!visual.city||visual.muted)&&tiles!=='ready'&&<div className="notice">{tiles==='loading'?'Loading street tiles…':<>Some map tiles failed to load. <button onClick={()=>engine.current?.retry()}>Retry</button></>}</div>}
+{renderer.fallback&&visual.city&&<div className="fallback" role="status">Showing local buildings <button onClick={()=>engine.current?.retryStream()}>Retry 3D Tiles</button></div>}
+{visual.city&&<button className="retryStreets" onClick={()=>engine.current?.retryStreets()}>Retry local streets</button>}
+{status==='loading'&&visual.city&&<div role="status" className="loadingBadge">Loading Patia buildings…</div>}
 {settings.perf&&<div className="perf">{stats||'Move the camera to sample FPS'}</div>}
 {measuring&&<button className="drawingTip" onClick={()=>open('Measurements')}>{tool==='distance'?'Distance':'Area'} · {points.length} points · View results</button>}
 <a className="credit" target="_blank" rel="noreferrer" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
 </main>
 <Timeline year={p.year} change={year=>patch({year})}/></div>
 {right&&<aside className="info"><div className="flex items-center justify-between panelHead"><h3>{panel==='City View'?'Overview':panel}</h3><Icon label="Hide information panel" icon={PanelRightClose} onClick={toggleRight}/></div>
-{panel==='Live City'?<LiveCity engine={engine} live={live} city={visual.city} options={p.traffic} change={liveChange} follow={()=>engine.current?.traffic.follow()}/>:panel==='City View'?<><BuildingPanel building={building} status={status} ready={ready} explore={()=>explore()} reset={reset} clear={()=>inspect(null)} focus={()=>{if(building)engine.current?.buildings.focus(building);if(small)show(null)}}/><Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/></>:panel==='Map Layers'?<Layers appearance={<AppearanceSettings level={settings.quality} {...options}/>} status={status} retry={()=>engine.current?.buildings.load()} value={p.layers} change={layers=>{if(!layers.buildings.visible||!layers.buildings.opacity)inspect(null);patch({layers})}}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
-<div className="status flex items-center gap-5"><MapPinned size={14}/><span>{format(cursor)}</span><span>{(cam.height/1000).toFixed(2)} km</span><b>{cam.mode}</b><span className="hint">Drag to pan · Scroll to zoom · Ctrl + drag to tilt or rotate in 3D</span><span className="ml-auto">{error?'Storage error':saved?'Project saved':'● Local project'}</span></div>
+{panel==='Live City'?<LiveCity engine={engine} live={live} city={visual.city} options={p.traffic} change={liveChange} follow={()=>engine.current?.traffic.follow()}/>:panel==='City View'?<><BuildingPanel building={building} status={status} ready={ready} explore={()=>explore()} reset={reset} clear={()=>inspect(null)} focus={()=>{if(building)engine.current?.buildings.focus(building);if(small)show(null)}}/>{!building&&!selection&&<QuickStart/>}<Info p={p} selection={selection} cam={cam} save={()=>save()} reset={reset} saved={()=>open('Saved Locations')}/></>:panel==='Map Layers'?<Layers appearance={<AppearanceSettings level={settings.quality} {...options}/>} status={status} retry={()=>engine.current?.buildings.load()} value={p.layers} change={layers=>{if(!layers.buildings.visible||!layers.buildings.opacity)inspect(null);patch({layers})}}/>:panel==='Measurements'?<Measurements tool={tool} points={points} set={draw} undo={()=>setPoints(list=>list.slice(0,-1))} units={settings.units} change={units=>configure({units})}/>:<Locations key={panel} bookmarks={panel==='Saved Locations'?p.bookmarks:undefined} go={choose} save={()=>save(false)} edit={item=>ask({action:'Rename',item})} remove={item=>ask({action:'Delete',item})}/>}</aside>}</div>
+<div className="status flex items-center gap-5"><MapPinned size={14}/><span>{format(cursor)}</span><span>{cam.height<10?cam.height.toFixed(1)+' m':(cam.height/1000).toFixed(2)+' km'}</span><b>{cam.mode}</b><span className="hint">Drag to pan · Scroll to zoom · Ctrl + drag to tilt or rotate in 3D</span><span className="ml-auto">{error?'Storage error':saved?'Project saved':'● Local project'}</span></div>
 {modal&&<Modal title={modal.action+' location'} close={()=>ask(undefined)}><form onSubmit={e=>{e.preventDefault();finish(String(new FormData(e.currentTarget).get('name')??modal.item.name))}}>
 {modal.action==='Delete'?<p>Delete “{modal.item.name}”?</p>:<label>Location name<input name="name" required pattern={String.raw`.*\S.*`} maxLength={100} defaultValue={modal.item.name} onFocus={e=>e.target.select()}/></label>}<Actions label={modal.action+' location'} danger={modal.action==='Delete'} close={()=>ask(undefined)}/></form></Modal>}
 </div>}
